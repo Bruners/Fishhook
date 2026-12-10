@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Package Fishhook ZIP
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG_NAME#v}"
+          mkdir -p dist/Fishhook
+          cp -r Fishhook/. dist/Fishhook/
+          if [ -f LICENSE ]; then
+            cp LICENSE dist/Fishhook/LICENSE
+          fi
+          sed -i "s/^## Version: .*/## Version: ${VERSION}/" dist/Fishhook/Fishhook.toc
+          ZIP_NAME="Fishhook-${TAG_NAME}.zip"
+          (cd dist && zip -r "../${ZIP_NAME}" Fishhook)
+          unzip -l "${ZIP_NAME}" | grep -E "Fishhook/Fishhook\.toc$"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ZIP_NAME="Fishhook-${TAG_NAME}.zip"
+          PRERELEASE_FLAG=""
+          case "${TAG_NAME}" in
+            *alpha*|*beta*|*rc*)
+              PRERELEASE_FLAG="--prerelease"
+              ;;
+          esac
+          cat <<'EOF' > release_notes.md
+          ## Fishhook ${TAG_NAME} (WoW Forever `1.60.1`)
+
+          ### Installation
+          1. Download **`Fishhook-${TAG_NAME}.zip`** below.
+          2. Extract it into your WoW Forever `Interface\AddOns\` folder so `Interface\AddOns\Fishhook\Fishhook.toc` is at the top level.
+          3. Restart WoW Forever or run `/reload`.
+
+          ### Testing Focus
+          - Verify HUD styles (`Minimal`, `Framed (Gold)`, `Transparent`) and `(### effective)` skill readout at `328px` width.
+          - Verify 3-page `/fh` Settings (`Fishhook`, `Casting & Lures`, `Controller`), Right-Click Opens Options toggle, and Reset HUD Position.
+          - Verify Minimap button alignment, in-combat `Equip Weapons` HUD pill + post-combat armor restore, lure vendor `/way` + `Target: <Vendor>` Star marker, and `/fh train` waypoints.
+          EOF
+          sed -i "s/\${TAG_NAME}/${TAG_NAME}/g" release_notes.md
+          gh release create "${TAG_NAME}" "${ZIP_NAME}" \
+            --title "Fishhook ${TAG_NAME}" \
+            --notes-file release_notes.md \
+            ${PRERELEASE_FLAG}
