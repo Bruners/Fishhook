@@ -17,6 +17,11 @@ local cachedBagLures = {}
 local cachedBagLuresRank = -1
 local nextLureCooldownExpiry = 0
 
+local gearBonusDirty = true
+local cachedGearBonus = 0
+local cachedFishingSpellName = nil
+local activeLureBuf = {}
+
 local function SortBagLures(a, b)
 	if a.bonus ~= b.bonus then
 		return a.bonus > b.bonus
@@ -47,6 +52,7 @@ State.DEFAULTS = {
 	showTooltip = true,
 	showKeybindHint = true,
 	hudRightClickOptions = true,
+	showSessionLog = true,
 
 	keybind = "SPACE",
 	shiftRecast = true,
@@ -79,6 +85,7 @@ State.CHAR_DEFAULTS = {
 	catchesSinceSkillUp = 0,
 	totalCatches = 0,
 	savedCombatGear = {},
+	sessionLog = {},
 }
 
 State.runtime = {
@@ -151,6 +158,13 @@ function State:InitSavedVariables()
 	self.charDb = FishhookCharDB
 end
 
+function State:ClearSessionLog()
+	self.runtime.sessionCaught = 0
+	if self.charDb then
+		self.charDb.sessionLog = {}
+	end
+end
+
 function State:ResetHUDPosition()
 	self.db.position = {
 		point = self.DEFAULTS.position.point,
@@ -158,13 +172,24 @@ function State:ResetHUDPosition()
 		x = self.DEFAULTS.position.x,
 		y = self.DEFAULTS.position.y,
 	}
-	self.runtime.sessionCaught = 0
+	self:ClearSessionLog()
+end
+
+function State:MarkGearBonusDirty()
+	gearBonusDirty = true
+end
+
+function State:InvalidateFishingSpellCache()
+	cachedFishingSpellName = nil
 end
 
 -- In WoW Forever, equipped fishing gear (poles, hats, enchants) is not added to GetProfessionInfo's modifier.
 function State:GetEquippedFishingGearBonus()
 	if not (GetInventoryItemLink and C_Item and C_Item.GetItemStats) then
 		return self.runtime.poleBonus or 0
+	end
+	if not gearBonusDirty then
+		return cachedGearBonus
 	end
 	local total = 0
 	for slot = 1, 18 do
@@ -176,6 +201,8 @@ function State:GetEquippedFishingGearBonus()
 			end
 		end
 	end
+	cachedGearBonus = total
+	gearBonusDirty = false
 	return total
 end
 
@@ -297,17 +324,9 @@ end
 
 function State:RefreshPole()
 	local r = self.runtime
+	local prevPoleID = r.poleItemID
 	local itemID = GetInventoryItemID and GetInventoryItemID("player", 16) or nil
-	local isPole = false
-
-	if itemID and C_Item and C_Item.GetItemInfoInstant then
-		local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
-		local weaponClass = (Enum and Enum.ItemClass and Enum.ItemClass.Weapon) or 2
-		local poleSubclass = (Enum and Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Fishingpole) or 20
-		if classID == weaponClass and subClassID == poleSubclass then
-			isPole = true
-		end
-	end
+	local isPole = itemID and ns.LureData:IsFishingPoleItem(itemID) or false
 
 	if isPole then
 		r.hasPole = true
@@ -324,6 +343,10 @@ function State:RefreshPole()
 		r.poleItemID = nil
 		r.poleName = nil
 		r.poleBonus = 0
+	end
+
+	if r.poleItemID ~= prevPoleID then
+		gearBonusDirty = true
 	end
 end
 
@@ -363,14 +386,13 @@ local function BuildActiveLure(enchantID, rawTimeLeft, rawIconID, r)
 		or (rawIconID and rawIconID > 0 and rawIconID)
 		or r.lastAppliedLureIcon
 
-	return {
-		bonus = bonus,
-		timeLeft = sec,
-		enchantID = enchantID or 0,
-		itemID = itemID,
-		name = name,
-		icon = icon,
-	}
+	activeLureBuf.bonus = bonus
+	activeLureBuf.timeLeft = sec
+	activeLureBuf.enchantID = enchantID or 0
+	activeLureBuf.itemID = itemID
+	activeLureBuf.name = name
+	activeLureBuf.icon = icon
+	return activeLureBuf
 end
 
 function State:RefreshActiveLure()
@@ -548,12 +570,16 @@ function State:CalculateSkillUpStats(baseRank, maxRank)
 end
 
 function State:GetFishingSpellName()
+	if cachedFishingSpellName then
+		return cachedFishingSpellName
+	end
 	if C_SpellBook and C_SpellBook.IsSpellKnown and C_Spell and C_Spell.GetSpellInfo then
 		for _, spellID in ipairs(ns.LureData.FISHING_SPELL_LIST) do
 			if C_SpellBook.IsSpellKnown(spellID) then
 				local info = C_Spell.GetSpellInfo(spellID)
 				if info and info.name then
-					return info.name
+					cachedFishingSpellName = info.name
+					return cachedFishingSpellName
 				end
 			end
 		end
@@ -561,7 +587,8 @@ function State:GetFishingSpellName()
 	if C_Spell and C_Spell.GetSpellInfo then
 		local info = C_Spell.GetSpellInfo(7620)
 		if info and info.name then
-			return info.name
+			cachedFishingSpellName = info.name
+			return cachedFishingSpellName
 		end
 	end
 	return self.runtime.skillName or ns.L.FISHING_FALLBACK_NAME
@@ -569,6 +596,70 @@ end
 
 function State:OnLootClosed()
 	finishedLooting = true
+end
+
+local function IsSafeValue(val)
+	if val == nil then
+		return false
+	end
+	if issecretvalue and issecretvalue(val) then
+		return false
+	end
+	if canaccessvalue and not canaccessvalue(val) then
+		return false
+	end
+	return true
+end
+
+function State:RecordSessionLoot()
+	if not (self.db and self.db.showSessionLog and self.charDb) then
+		return
+	end
+	if not (GetNumLootItems and GetLootSlotInfo) then
+		return
+	end
+	if type(self.charDb.sessionLog) ~= "table" then
+		self.charDb.sessionLog = {}
+	end
+	local log = self.charDb.sessionLog
+	local itemSlotType = (Enum and Enum.LootSlotType and Enum.LootSlotType.Item) or 1
+	local numItems = GetNumLootItems() or 0
+
+	for slot = 1, numItems do
+		local isItemSlot = (not GetLootSlotType) or (GetLootSlotType(slot) == itemSlotType)
+		if isItemSlot then
+			local icon, name, quantity, _, quality = GetLootSlotInfo(slot)
+			local link = GetLootSlotLink and GetLootSlotLink(slot) or nil
+			if IsSafeValue(name) and type(name) == "string" and name ~= "" then
+				local itemID = nil
+				if IsSafeValue(link) and type(link) == "string" then
+					local idStr = string.match(link, "item:(%d+)")
+					itemID = idStr and tonumber(idStr) or nil
+				end
+				local key = itemID or name
+				local qty = (IsSafeValue(quantity) and type(quantity) == "number" and quantity > 0) and quantity or 1
+				local itemQuality = (IsSafeValue(quality) and type(quality) == "number") and quality or 1
+				local itemIcon = (IsSafeValue(icon) and icon) or nil
+
+				local entry = log[key]
+				if type(entry) ~= "table" then
+					log[key] = {
+						name = name,
+						count = qty,
+						quality = itemQuality,
+						icon = itemIcon,
+					}
+				else
+					entry.name = name
+					entry.count = (entry.count or 0) + qty
+					entry.quality = itemQuality
+					if itemIcon then
+						entry.icon = itemIcon
+					end
+				end
+			end
+		end
+	end
 end
 
 function State:RecordCatch()
@@ -589,6 +680,7 @@ function State:RecordCatch()
 		end
 		self.charDb.totalCatches = self.charDb.totalCatches + 1
 	end
+	self:RecordSessionLoot()
 end
 
 function State:RefreshInputStyle()
@@ -599,20 +691,25 @@ function State:RefreshInputStyle()
 	end
 end
 
+function State:RefreshZone()
+	local r = self.runtime
+	r.zone = ns.ZoneData:GetCurrentZoneFishingInfo()
+	r.lureVendor = (ns.VendorData and r.zone and r.zone.uiMapID)
+		and ns.VendorData:GetZoneLureVendor(r.zone.uiMapID) or nil
+	r.catchChance = self:CalculateCatchChance(
+		r.effectiveSkill,
+		r.zone.rawZoneSkill,
+		r.zone.minSkill,
+		r.zone.noEscapeSkill
+	)
+	self:SelectPendingLure()
+end
+
 function State:RefreshAll()
 	self:RefreshPole()
 	self:RefreshSkill()
 	self:RefreshActiveLure()
-	self.runtime.zone = ns.ZoneData:GetCurrentZoneFishingInfo()
-	self.runtime.lureVendor = (ns.VendorData and self.runtime.zone and self.runtime.zone.uiMapID)
-		and ns.VendorData:GetZoneLureVendor(self.runtime.zone.uiMapID) or nil
-	self.runtime.catchChance = self:CalculateCatchChance(
-		self.runtime.effectiveSkill,
-		self.runtime.zone.rawZoneSkill,
-		self.runtime.zone.minSkill,
-		self.runtime.zone.noEscapeSkill
-	)
 	self.runtime.catchesToNext, self.runtime.skillUpChance = self:CalculateSkillUpStats(self.runtime.baseRank, self.runtime.maxRank)
-	self:SelectPendingLure()
+	self:RefreshZone()
 	self:RefreshInputStyle()
 end

@@ -120,32 +120,40 @@ local function PickBestFromList(uiMapID, list)
 	end
 
 	local playerFaction = UnitFactionGroup and UnitFactionGroup("player") or nil
-	local candidates = {}
+	local best = nil
+	local bestDist = math.huge
+	local px, py
+	local checkedCoords = false
+
 	for _, entry in ipairs(list) do
 		if entry.faction == "Neutral" or (playerFaction and entry.faction == playerFaction) then
-			table.insert(candidates, entry)
-		end
-	end
-
-	if #candidates == 0 then
-		return nil
-	end
-
-	local best = candidates[1]
-	if #candidates > 1 then
-		local px, py = GetSafePlayerCoords(uiMapID)
-		if px and py then
-			local bestDist = math.huge
-			for _, c in ipairs(candidates) do
-				local dx = c.x - px
-				local dy = c.y - py
-				local dist = dx * dx + dy * dy
-				if dist < bestDist then
-					bestDist = dist
-					best = c
+			if not best then
+				best = entry
+			else
+				if not checkedCoords then
+					checkedCoords = true
+					px, py = GetSafePlayerCoords(uiMapID)
+					if px and py then
+						local dx = best.x - px
+						local dy = best.y - py
+						bestDist = dx * dx + dy * dy
+					end
+				end
+				if px and py then
+					local dx = entry.x - px
+					local dy = entry.y - py
+					local dist = dx * dx + dy * dy
+					if dist < bestDist then
+						bestDist = dist
+						best = entry
+					end
 				end
 			end
 		end
+	end
+
+	if not best then
+		return nil
 	end
 
 	return {
@@ -221,11 +229,12 @@ function VendorData:IsNearVendor(vendor, subZoneName)
 	return false
 end
 
-function VendorData:GetVendorDisplayLabel(vendor, subZoneName)
+function VendorData:GetVendorDisplayLabel(vendor, subZoneName, precomputedNear)
 	if not vendor then
 		return nil
 	end
-	if self:IsNearVendor(vendor, subZoneName) or (not vendor.hub) or vendor.hub == "" then
+	local isNear = (precomputedNear ~= nil) and precomputedNear or self:IsNearVendor(vendor, subZoneName)
+	if isNear or (not vendor.hub) or vendor.hub == "" then
 		return vendor.name
 	end
 	return vendor.hub
@@ -358,8 +367,14 @@ function VendorData:IsWaypointActiveFor(vendor)
 	return true
 end
 
-function VendorData:CanTargetActiveVendor(vendor, subZoneName)
-	return vendor ~= nil and self:IsWaypointActiveFor(vendor) and self:IsNearVendor(vendor, subZoneName)
+function VendorData:CanTargetActiveVendor(vendor, subZoneName, precomputedNear)
+	if not vendor or not self:IsWaypointActiveFor(vendor) then
+		return false
+	end
+	if precomputedNear ~= nil then
+		return precomputedNear == true
+	end
+	return self:IsNearVendor(vendor, subZoneName)
 end
 
 local function IsSafeAccessibleValue(val)

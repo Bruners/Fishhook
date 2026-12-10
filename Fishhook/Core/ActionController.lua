@@ -9,6 +9,36 @@ local bindingOwner
 local pendingCombatUpdate = false
 local softTargetApplied = false
 
+local lastBindMode = nil
+local lastBindReason = nil
+local lastKbKey = nil
+local lastGpKey = nil
+local lastShiftRecast = nil
+local lastLureID = nil
+local lastFishingSpell = nil
+
+local PAUSE_REASON_KEYS = {
+	disabled = "PAUSE_DISABLED",
+	no_pole = "PAUSE_NO_POLE",
+	combat = "PAUSE_COMBAT",
+	moving = "PAUSE_MOVING",
+	falling = "PAUSE_FALLING",
+	swimming = "PAUSE_SWIMMING",
+	flying = "PAUSE_FLYING",
+	dead = "PAUSE_DEAD",
+	chat = "PAUSE_CHAT",
+}
+
+local function ResetBindingCache()
+	lastBindMode = nil
+	lastBindReason = nil
+	lastKbKey = nil
+	lastGpKey = nil
+	lastShiftRecast = nil
+	lastLureID = nil
+	lastFishingSpell = nil
+end
+
 ActionController.mode = "paused" -- "cast" | "lure" | "reel" | "paused"
 ActionController.pauseReason = nil
 
@@ -121,10 +151,6 @@ function ActionController:GetPauseReason()
 	return nil
 end
 
-function ActionController:ShouldYieldToJump()
-	return self:GetPauseReason() ~= nil
-end
-
 local function ApplyBindingForKey(key, commandOrButton, isClick)
 	if not key or key == "" or key == "NONE" then
 		return
@@ -155,13 +181,13 @@ function ActionController:UpdateBindings()
 
 	if InCombatLockdown() then
 		pendingCombatUpdate = true
+		ResetBindingCache()
 		self.mode = "paused"
 		self.pauseReason = "combat"
 		return
 	end
 
 	pendingCombatUpdate = false
-	ClearOverrideBindings(bindingOwner)
 
 	local db = ns.State.db
 	local r = ns.State.runtime
@@ -170,27 +196,56 @@ function ActionController:UpdateBindings()
 	self.pauseReason = reason
 	if reason then
 		self.mode = "paused"
+		if lastBindMode == "paused" and lastBindReason == reason then
+			return
+		end
+		ClearOverrideBindings(bindingOwner)
+		ResetBindingCache()
+		lastBindMode = "paused"
+		lastBindReason = reason
 		return
 	end
 
 	local kbKey = db.keybind or "SPACE"
 	local gpKey = (db.gamepadEnabled and db.gamepadKeybind ~= "NONE") and db.gamepadKeybind or nil
+	local shiftRecast = (db.shiftRecast == true)
 	local fishingSpell = ns.State:GetFishingSpellName()
 
-	if db.shiftRecast then
-		BindShiftRecast(kbKey, gpKey, fishingSpell)
+	local nextMode = "cast"
+	local lure = nil
+	local lureID = nil
+	if r.isChannelingFishing then
+		nextMode = "reel"
+	else
+		lure = ns.State:SelectPendingLure()
+		if lure then
+			nextMode = "lure"
+			lureID = lure.itemID
+		end
 	end
 
-	if r.isChannelingFishing then
-		self.mode = "reel"
-		ApplyBindingForKey(kbKey, "INTERACTTARGET", false)
-		ApplyBindingForKey(gpKey, "INTERACTTARGET", false)
+	self.mode = nextMode
+
+	if lastBindMode == nextMode
+		and lastBindReason == nil
+		and lastKbKey == kbKey
+		and lastGpKey == gpKey
+		and lastShiftRecast == shiftRecast
+		and lastLureID == lureID
+		and lastFishingSpell == fishingSpell then
 		return
 	end
 
-	local lure = ns.State:SelectPendingLure()
-	if lure then
-		self.mode = "lure"
+	ClearOverrideBindings(bindingOwner)
+
+	if shiftRecast then
+		BindShiftRecast(kbKey, gpKey, fishingSpell)
+	end
+
+	if nextMode == "reel" then
+		ApplyBindingForKey(kbKey, "INTERACTTARGET", false)
+		ApplyBindingForKey(gpKey, "INTERACTTARGET", false)
+	elseif nextMode == "lure" and lure then
 		r.lastAppliedLureBonus = lure.bonus
 		r.lastAppliedLureName = lure.name
 		r.lastAppliedLureItemID = lure.itemID
@@ -200,19 +255,26 @@ function ActionController:UpdateBindings()
 		castButton:SetAttribute("macrotext", string.format("/use item:%d\n/use 16", lure.itemID))
 		ApplyBindingForKey(kbKey, "FishhookCastButton", true)
 		ApplyBindingForKey(gpKey, "FishhookCastButton", true)
-		return
+	else
+		castButton:SetAttribute("type", "spell")
+		castButton:SetAttribute("macrotext", nil)
+		castButton:SetAttribute("spell", fishingSpell)
+		ApplyBindingForKey(kbKey, "FishhookCastButton", true)
+		ApplyBindingForKey(gpKey, "FishhookCastButton", true)
 	end
 
-	self.mode = "cast"
-	castButton:SetAttribute("type", "spell")
-	castButton:SetAttribute("macrotext", nil)
-	castButton:SetAttribute("spell", fishingSpell)
-	ApplyBindingForKey(kbKey, "FishhookCastButton", true)
-	ApplyBindingForKey(gpKey, "FishhookCastButton", true)
+	lastBindMode = nextMode
+	lastBindReason = nil
+	lastKbKey = kbKey
+	lastGpKey = gpKey
+	lastShiftRecast = shiftRecast
+	lastLureID = lureID
+	lastFishingSpell = fishingSpell
 end
 
 function ActionController:OnCombatStart()
 	self:SetSoftTargetActive(false)
+	ResetBindingCache()
 	self.mode = "paused"
 	self.pauseReason = "combat"
 	if not InCombatLockdown() and bindingOwner then
@@ -266,17 +328,6 @@ function ActionController:GetActionLabel()
 end
 
 function ActionController:GetLocalizedPauseReason()
-	local L = ns.L
-	local map = {
-		disabled = L.PAUSE_DISABLED,
-		no_pole = L.PAUSE_NO_POLE,
-		combat = L.PAUSE_COMBAT,
-		moving = L.PAUSE_MOVING,
-		falling = L.PAUSE_FALLING,
-		swimming = L.PAUSE_SWIMMING,
-		flying = L.PAUSE_FLYING,
-		dead = L.PAUSE_DEAD,
-		chat = L.PAUSE_CHAT,
-	}
-	return self.pauseReason and map[self.pauseReason] or nil
+	local key = self.pauseReason and PAUSE_REASON_KEYS[self.pauseReason] or nil
+	return key and ns.L[key] or nil
 end

@@ -27,6 +27,18 @@ local ATLAS_SETS = {
 	},
 }
 
+local MAX_TOOLTIP_LOG_ITEMS = 10
+local sessionLogSortBuf = {}
+
+local function SortSessionLog(a, b)
+	local ac = a.count or 0
+	local bc = b.count or 0
+	if ac ~= bc then
+		return ac > bc
+	end
+	return (a.name or "") < (b.name or "")
+end
+
 local function FormatSeconds(sec)
 	sec = math.max(0, math.floor(sec or 0))
 	local m = math.floor(sec / 60)
@@ -38,6 +50,29 @@ local function ApplyTextShadow(fs)
 	fs:SetShadowOffset(1, -1)
 	fs:SetShadowColor(0, 0, 0, 0.95)
 	return fs
+end
+
+local function WireDragAndTooltipScripts(btn, parentFrame)
+	btn:SetScript("OnDragStart", function()
+		local handler = parentFrame:GetScript("OnDragStart")
+		if handler then
+			handler(parentFrame)
+		end
+	end)
+	btn:SetScript("OnDragStop", function()
+		local handler = parentFrame:GetScript("OnDragStop")
+		if handler then
+			handler(parentFrame)
+		end
+	end)
+	btn:SetScript("OnEnter", function()
+		if ns.State.db and ns.State.db.showTooltip then
+			HUD:ShowTooltip(parentFrame)
+		end
+	end)
+	btn:SetScript("OnLeave", function()
+		GameTooltip:Hide()
+	end)
 end
 
 local function CreateBorderEdges(parent, thickness, r, g, b, a)
@@ -225,26 +260,7 @@ function HUD:Create()
 			ns.VendorData:SetTrainingWaypoint()
 		end
 	end)
-	f.trainButton:SetScript("OnDragStart", function()
-		local handler = f:GetScript("OnDragStart")
-		if handler then
-			handler(f)
-		end
-	end)
-	f.trainButton:SetScript("OnDragStop", function()
-		local handler = f:GetScript("OnDragStop")
-		if handler then
-			handler(f)
-		end
-	end)
-	f.trainButton:SetScript("OnEnter", function()
-		if ns.State.db and ns.State.db.showTooltip then
-			HUD:ShowTooltip(f)
-		end
-	end)
-	f.trainButton:SetScript("OnLeave", function()
-		GameTooltip:Hide()
-	end)
+	WireDragAndTooltipScripts(f.trainButton, f)
 
 	-- Row 4: Footer (Lure status + One-Button Action Pill)
 	f.footerDivider = f:CreateTexture(nil, "ARTWORK")
@@ -334,26 +350,7 @@ function HUD:Create()
 			end
 		end
 	end)
-	f.lureButton:SetScript("OnDragStart", function()
-		local handler = f:GetScript("OnDragStart")
-		if handler then
-			handler(f)
-		end
-	end)
-	f.lureButton:SetScript("OnDragStop", function()
-		local handler = f:GetScript("OnDragStop")
-		if handler then
-			handler(f)
-		end
-	end)
-	f.lureButton:SetScript("OnEnter", function()
-		if ns.State.db and ns.State.db.showTooltip then
-			HUD:ShowTooltip(f)
-		end
-	end)
-	f.lureButton:SetScript("OnLeave", function()
-		GameTooltip:Hide()
-	end)
+	WireDragAndTooltipScripts(f.lureButton, f)
 
 	-- Dragging and right-click options
 	f:SetScript("OnDragStart", function(frame)
@@ -411,6 +408,7 @@ function HUD:Create()
 	self.lastScale = nil
 	self.lastShowProgress = nil
 	self.lastDragging = nil
+	self.lastLureMacro = false
 	if ns.Equipment and ns.Equipment.RegisterSecureButton then
 		ns.Equipment:RegisterSecureButton(f.actionPill, true)
 	end
@@ -589,19 +587,84 @@ function HUD:UpdateActionPill()
 end
 
 local function SetLureRow(f, iconID, alpha, text, r, g, b)
-	f.lureText:ClearAllPoints()
-	if iconID then
-		f.lureIcon:SetTexture(iconID)
-		f.lureIcon:SetAlpha(alpha or 1.0)
-		f.lureIcon:Show()
-		f.lureText:SetPoint("LEFT", f.lureIcon, "RIGHT", 5, 0)
-	else
-		f.lureIcon:Hide()
-		f.lureText:SetPoint("BOTTOMLEFT", 10, 9)
+	local hasIcon = (iconID ~= nil)
+	if f.lureHasIcon ~= hasIcon then
+		f.lureHasIcon = hasIcon
+		f.lureText:ClearAllPoints()
+		if hasIcon then
+			f.lureIcon:Show()
+			f.lureText:SetPoint("LEFT", f.lureIcon, "RIGHT", 5, 0)
+		else
+			f.lureIcon:Hide()
+			f.lureText:SetPoint("BOTTOMLEFT", 10, 9)
+		end
+		f.lureText:SetPoint("RIGHT", f.actionPill, "LEFT", -8, 0)
 	end
-	f.lureText:SetPoint("RIGHT", f.actionPill, "LEFT", -8, 0)
+	if hasIcon then
+		if f.lureIconID ~= iconID then
+			f.lureIcon:SetTexture(iconID)
+			f.lureIconID = iconID
+		end
+		local nextAlpha = alpha or 1.0
+		if f.lureIconAlpha ~= nextAlpha then
+			f.lureIcon:SetAlpha(nextAlpha)
+			f.lureIconAlpha = nextAlpha
+		end
+	else
+		f.lureIconID = nil
+		f.lureIconAlpha = nil
+	end
 	f.lureText:SetText(text)
-	f.lureText:SetTextColor(r, g, b)
+	if f.lureColorR ~= r or f.lureColorG ~= g or f.lureColorB ~= b then
+		f.lureText:SetTextColor(r, g, b)
+		f.lureColorR, f.lureColorG, f.lureColorB = r, g, b
+	end
+end
+
+function HUD:UpdateLureRow()
+	if not self.frame or not self.frame:IsShown() then
+		return
+	end
+	local f = self.frame
+	local db = ns.State.db
+	local r = ns.State.runtime
+	local L = ns.L
+	local zone = r.zone or {}
+	local isCompactLure = (db.lureDisplayMode ~= "named")
+	local canTargetVendor = false
+
+	if r.activeLure and (r.activeLure.timeLeft or 0) > 0 then
+		local txt = isCompactLure
+			and string.format(L.LURE_ACTIVE_COMPACT_FMT, r.activeLure.bonus or 0, FormatSeconds(r.activeLure.timeLeft))
+			or string.format(L.LURE_ACTIVE_FMT, r.activeLure.name or L.LURE_DEFAULT_NAME, r.activeLure.bonus or 0, FormatSeconds(r.activeLure.timeLeft))
+		SetLureRow(f, r.activeLure.icon, 1.0, txt, 0.42, 0.92, 0.98)
+	elseif r.pendingLure then
+		local txt = isCompactLure
+			and string.format(L.LURE_READY_COMPACT_FMT, r.pendingLure.bonus, r.pendingLure.count)
+			or string.format(L.LURE_READY_FMT, r.pendingLure.name, r.pendingLure.bonus, r.pendingLure.count)
+		SetLureRow(f, r.pendingLure.icon, 0.85, txt, 0.98, 0.78, 0.34)
+	elseif db.autoLureMode == "off" then
+		SetLureRow(f, nil, 1.0, L.LURE_MANUAL_MODE, 0.65, 0.70, 0.76)
+	elseif db.autoLureMode == "smart" and zone.noEscapeSkill and r.effectiveSkill >= zone.noEscapeSkill then
+		SetLureRow(f, nil, 1.0, L.LURE_NOT_NEEDED, 0.55, 0.86, 0.65)
+	elseif r.lureVendor then
+		local zoneSub = zone.subZoneName
+		local isNear = ns.VendorData and ns.VendorData:IsNearVendor(r.lureVendor, zoneSub) or false
+		canTargetVendor = (r.bagLureCount == 0 and ns.VendorData
+			and ns.VendorData:CanTargetActiveVendor(r.lureVendor, zoneSub, isNear)) or false
+		if canTargetVendor then
+			SetLureRow(f, nil, 1.0, string.format(L.LURE_TARGET_FMT, r.lureVendor.name), 0.42, 0.92, 0.98)
+		else
+			local targetLabel = (ns.VendorData and ns.VendorData:GetVendorDisplayLabel(r.lureVendor, zoneSub, isNear))
+				or r.lureVendor.hub
+				or r.lureVendor.name
+			SetLureRow(f, nil, 1.0, string.format(L.LURE_BUY_FMT, targetLabel), 0.98, 0.80, 0.36)
+		end
+	else
+		SetLureRow(f, nil, 1.0, L.LURE_NONE_IN_BAGS, 0.70, 0.74, 0.78)
+	end
+
+	self:SyncLureButton(canTargetVendor)
 end
 
 function HUD:Update()
@@ -701,58 +764,40 @@ function HUD:Update()
 	end
 
 	-- Row 4: Lure icon + text + Action Pill
-	local isCompactLure = (db.lureDisplayMode ~= "named")
-	if r.activeLure and (r.activeLure.timeLeft or 0) > 0 then
-		local txt = isCompactLure
-			and string.format(L.LURE_ACTIVE_COMPACT_FMT, r.activeLure.bonus or 0, FormatSeconds(r.activeLure.timeLeft))
-			or string.format(L.LURE_ACTIVE_FMT, r.activeLure.name or L.LURE_DEFAULT_NAME, r.activeLure.bonus or 0, FormatSeconds(r.activeLure.timeLeft))
-		SetLureRow(f, r.activeLure.icon, 1.0, txt, 0.42, 0.92, 0.98)
-	elseif r.pendingLure then
-		local txt = isCompactLure
-			and string.format(L.LURE_READY_COMPACT_FMT, r.pendingLure.bonus, r.pendingLure.count)
-			or string.format(L.LURE_READY_FMT, r.pendingLure.name, r.pendingLure.bonus, r.pendingLure.count)
-		SetLureRow(f, r.pendingLure.icon, 0.85, txt, 0.98, 0.78, 0.34)
-	elseif db.autoLureMode == "off" then
-		SetLureRow(f, nil, 1.0, L.LURE_MANUAL_MODE, 0.65, 0.70, 0.76)
-	elseif db.autoLureMode == "smart" and zone.noEscapeSkill and r.effectiveSkill >= zone.noEscapeSkill then
-		SetLureRow(f, nil, 1.0, L.LURE_NOT_NEEDED, 0.55, 0.86, 0.65)
-	elseif r.lureVendor then
-		local zoneSub = zone.subZoneName
-		if ns.VendorData and ns.VendorData:CanTargetActiveVendor(r.lureVendor, zoneSub) then
-			SetLureRow(f, nil, 1.0, string.format(L.LURE_TARGET_FMT, r.lureVendor.name), 0.42, 0.92, 0.98)
-		else
-			local targetLabel = (ns.VendorData and ns.VendorData:GetVendorDisplayLabel(r.lureVendor, zoneSub))
-				or r.lureVendor.hub
-				or r.lureVendor.name
-			SetLureRow(f, nil, 1.0, string.format(L.LURE_BUY_FMT, targetLabel), 0.98, 0.80, 0.36)
-		end
-	else
-		SetLureRow(f, nil, 1.0, L.LURE_NONE_IN_BAGS, 0.70, 0.74, 0.78)
-	end
-
-	self:SyncLureButton()
+	self:UpdateLureRow()
 	self:UpdateActionPill()
 end
 
-function HUD:SyncLureButton()
+function HUD:SyncLureButton(precomputedCanTarget)
 	if not self.frame or not self.frame.lureButton or InCombatLockdown() then
 		return
 	end
 	local r = ns.State.runtime
-	local zone = r.zone or {}
-	local canTarget = (r.bagLureCount == 0 and r.lureVendor and ns.VendorData
-		and ns.VendorData:CanTargetActiveVendor(r.lureVendor, zone.subZoneName))
-	if canTarget then
+	local canTarget = precomputedCanTarget
+	if canTarget == nil then
+		local zone = r.zone or {}
+		canTarget = (r.bagLureCount == 0 and r.lureVendor and ns.VendorData
+			and ns.VendorData:CanTargetActiveVendor(r.lureVendor, zone.subZoneName)) or false
+	end
+
+	local nextMacro = nil
+	if canTarget and r.lureVendor then
 		local tmCmd = SLASH_TARGET_MARKER1 or "/tm"
+		nextMacro = string.format("/cleartarget\n/targetexact %s\n%s [exists] !1", r.lureVendor.name, tmCmd)
+	end
+
+	if self.lastLureMacro == nextMacro then
+		return
+	end
+
+	if nextMacro then
 		self.frame.lureButton:SetAttribute("type1", "macro")
-		self.frame.lureButton:SetAttribute(
-			"macrotext1",
-			string.format("/cleartarget\n/targetexact %s\n%s [exists] !1", r.lureVendor.name, tmCmd)
-		)
+		self.frame.lureButton:SetAttribute("macrotext1", nextMacro)
 	else
 		self.frame.lureButton:SetAttribute("type1", nil)
 		self.frame.lureButton:SetAttribute("macrotext1", nil)
 	end
+	self.lastLureMacro = nextMacro
 end
 
 function HUD:ShowTooltip(owner)
@@ -771,16 +816,13 @@ function HUD:ShowTooltip(owner)
 		GameTooltip:AddLine(L.TT_SOURCE_SUBZONE, 0.65, 0.70, 0.76)
 	elseif zone.source == "instance" then
 		GameTooltip:AddLine(L.TT_SOURCE_INSTANCE, 0.65, 0.70, 0.76)
-	elseif zone.source == "builtin" then
-		GameTooltip:AddLine(L.TT_SOURCE_BUILTIN, 0.65, 0.70, 0.76)
 	elseif zone.source == "libtourist" then
 		GameTooltip:AddLine(L.TT_SOURCE_LIBTOURIST, 0.65, 0.70, 0.76)
-	else
+	elseif zone.source == "unknown" then
 		GameTooltip:AddLine(L.TT_SOURCE_UNKNOWN, 0.65, 0.70, 0.76)
 	end
 
 	GameTooltip:AddLine(" ")
-	GameTooltip:AddDoubleLine(L.TT_BASE_SKILL, string.format("%d / %d", r.baseRank, r.maxRank), 0.75, 0.80, 0.86, 1, 1, 1)
 	if r.hasPole then
 		local poleLabel = r.poleBonus > 0 and string.format("+%d (%s)", r.poleBonus, r.poleName) or r.poleName
 		GameTooltip:AddDoubleLine(L.TT_POLE_BONUS, poleLabel, 0.75, 0.80, 0.86, 0.40, 0.92, 0.60)
@@ -791,38 +833,66 @@ function HUD:ShowTooltip(owner)
 		GameTooltip:AddDoubleLine(L.TT_GEAR_BONUS, string.format("+%d", r.gearBonus), 0.75, 0.80, 0.86, 0.40, 0.92, 0.60)
 	end
 
-	if r.activeLure and (r.activeLure.timeLeft or 0) > 0 then
-		GameTooltip:AddDoubleLine(L.TT_ACTIVE_LURE, string.format("+%d (%s, %s)", r.activeLure.bonus or 0, r.activeLure.name or L.LURE_DEFAULT_NAME, FormatSeconds(r.activeLure.timeLeft)), 0.75, 0.80, 0.86, 0.42, 0.92, 0.98)
-	else
-		GameTooltip:AddDoubleLine(L.TT_ACTIVE_LURE, L.TT_NONE, 0.75, 0.80, 0.86, 0.65, 0.65, 0.65)
+	local hasActiveLure = r.activeLure and (r.activeLure.timeLeft or 0) > 0
+	if hasActiveLure and ns.State.db.lureDisplayMode ~= "named" then
+		GameTooltip:AddDoubleLine(
+			L.TT_ACTIVE_LURE,
+			string.format("%s (+%d)", r.activeLure.name or L.LURE_DEFAULT_NAME, r.activeLure.bonus or 0),
+			0.75, 0.80, 0.86,
+			0.42, 0.92, 0.98
+		)
 	end
-	GameTooltip:AddDoubleLine(L.TT_EFFECTIVE_SKILL, tostring(r.effectiveSkill), 0.75, 0.80, 0.86, 1.0, 0.84, 0.40)
-
-	GameTooltip:AddLine(" ")
-	if zone.minSkill and zone.noEscapeSkill then
-		GameTooltip:AddDoubleLine(L.TT_MIN_SKILL, tostring(zone.minSkill), 0.75, 0.80, 0.86, 1, 1, 1)
-		GameTooltip:AddDoubleLine(L.TT_CAP_SKILL, tostring(zone.noEscapeSkill), 0.75, 0.80, 0.86, 1, 1, 1)
-		GameTooltip:AddDoubleLine(L.TT_CATCH_CHANCE, string.format("%d%%", r.catchChance or 0), 0.75, 0.80, 0.86, 0.40, 0.92, 0.60)
+	local lureBonus = hasActiveLure and (r.activeLure.bonus or 0) or 0
+	local otherBonus = (r.tempPoints or 0) - lureBonus
+	if otherBonus > 0 then
+		GameTooltip:AddDoubleLine(L.TT_OTHER_BONUS, string.format("+%d", otherBonus), 0.75, 0.80, 0.86, 0.40, 0.92, 0.60)
 	end
 
-	local sinceUp = ns.State.charDb and ns.State.charDb.catchesSinceSkillUp or 0
 	if ns.State:NeedsTraining() then
-		GameTooltip:AddDoubleLine(L.TT_TRAIN_NEXT, L.SKILL_TRAIN_NOW, 0.75, 0.80, 0.86, 1.0, 0.78, 0.25)
+		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine(ns.State:GetTrainingHint(), 1.0, 0.85, 0.45, true)
 		GameTooltip:AddLine(L.TT_TRAIN_WAY_HINT, 0.42, 0.92, 0.98)
-		GameTooltip:AddDoubleLine(L.TT_SESSION_CAUGHT, string.format(L.LEVEL_AND_SESSION_FMT, sinceUp, r.sessionCaught), 0.75, 0.80, 0.86, 1, 1, 1)
-	elseif r.maxRank > 0 and r.baseRank < r.maxRank then
-		GameTooltip:AddDoubleLine(L.TT_EST_NEXT, string.format(L.TT_EST_NEXT_VALUE, r.skillUpChance, r.catchesToNext, sinceUp), 0.75, 0.80, 0.86, 1, 1, 1)
-		GameTooltip:AddDoubleLine(L.TT_SESSION_CAUGHT, tostring(r.sessionCaught), 0.75, 0.80, 0.86, 1, 1, 1)
-	else
-		GameTooltip:AddDoubleLine(L.TT_EST_NEXT, L.TT_CAPPED, 0.75, 0.80, 0.86, 0.40, 0.92, 0.60)
-		GameTooltip:AddDoubleLine(L.TT_SESSION_CAUGHT, tostring(r.sessionCaught), 0.75, 0.80, 0.86, 1, 1, 1)
 	end
 
 	if zone.fish and zone.fish ~= "" then
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine(L.TT_NOTABLE_FISH, 0.65, 0.70, 0.76)
 		GameTooltip:AddLine(zone.fish, 0.92, 0.94, 0.98, true)
+	end
+
+	local sessionLog = ns.State.db.showSessionLog and ns.State.charDb and ns.State.charDb.sessionLog or nil
+	if type(sessionLog) == "table" then
+		for i = #sessionLogSortBuf, 1, -1 do
+			sessionLogSortBuf[i] = nil
+		end
+		for _, entry in pairs(sessionLog) do
+			if type(entry) == "table" and (entry.count or 0) > 0 and entry.name then
+				table.insert(sessionLogSortBuf, entry)
+			end
+		end
+		if #sessionLogSortBuf > 0 then
+			table.sort(sessionLogSortBuf, SortSessionLog)
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine(L.TT_SESSION_LOG, 0.65, 0.70, 0.76)
+			local shownCount = math.min(#sessionLogSortBuf, MAX_TOOLTIP_LOG_ITEMS)
+			for i = 1, shownCount do
+				local entry = sessionLogSortBuf[i]
+				local qr, qg, qb = 1, 1, 1
+				if entry.quality ~= nil and C_Item and C_Item.GetItemQualityColor then
+					local rCol, gCol, bCol = C_Item.GetItemQualityColor(entry.quality)
+					if type(rCol) == "number" then
+						qr, qg, qb = rCol, gCol, bCol
+					end
+				end
+				local label = entry.icon
+					and string.format("|T%s:12:12:0:0:64:64:5:59:5:59|t %s", tostring(entry.icon), entry.name)
+					or entry.name
+				GameTooltip:AddDoubleLine(label, string.format("x%d", entry.count), qr, qg, qb, 1, 1, 1)
+			end
+			if #sessionLogSortBuf > MAX_TOOLTIP_LOG_ITEMS then
+				GameTooltip:AddLine(string.format(L.TT_SESSION_LOG_MORE_FMT, #sessionLogSortBuf - MAX_TOOLTIP_LOG_ITEMS), 0.65, 0.70, 0.76)
+			end
+		end
 	end
 
 	if r.bagLureCount == 0 then

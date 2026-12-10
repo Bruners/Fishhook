@@ -17,14 +17,15 @@ local function SyncTicker()
 		tickCounter = 0
 		stateTicker = C_Timer.NewTicker(0.25, function()
 			tickCounter = tickCounter + 1
-			local stateChanged = false
+			local fullHudUpdate = false
+			local lureRowOnly = false
 
 			-- Re-evaluate pause conditions (e.g., landing from jump, closing chat, stopping movement)
 			if not InCombatLockdown() then
 				local nextReason = ns.ActionController:GetPauseReason()
 				if nextReason ~= ns.ActionController.pauseReason then
 					ns.ActionController:UpdateBindings()
-					stateChanged = true
+					fullHudUpdate = true
 				end
 			end
 
@@ -34,19 +35,35 @@ local function SyncTicker()
 				local r = ns.State.runtime
 				local lure = r.activeLure
 				if lure and (lure.timeLeft or 0) > 0 then
+					local prevPendingID = r.pendingLure and r.pendingLure.itemID or nil
 					ns.State:RefreshActiveLure()
-					ns.State:SelectPendingLure()
-					if not InCombatLockdown() then
-						ns.ActionController:UpdateBindings()
+					local expired = (not r.activeLure) or ((r.activeLure.timeLeft or 0) <= 0)
+					if expired then
+						ns.State:RefreshSkill()
+						local z = r.zone
+						if z then
+							r.catchChance = ns.State:CalculateCatchChance(r.effectiveSkill, z.rawZoneSkill, z.minSkill, z.noEscapeSkill)
+						end
 					end
-					stateChanged = true
+					ns.State:SelectPendingLure()
+					local nextPendingID = r.pendingLure and r.pendingLure.itemID or nil
+					if expired or prevPendingID ~= nextPendingID then
+						if not InCombatLockdown() then
+							ns.ActionController:UpdateBindings()
+						end
+						fullHudUpdate = true
+					else
+						lureRowOnly = true
+					end
 				elseif r.bagLureCount == 0 and r.lureVendor then
-					stateChanged = true
+					lureRowOnly = true
 				end
 			end
 
-			if stateChanged then
+			if fullHudUpdate then
 				ns.HUD:Update()
+			elseif lureRowOnly then
+				ns.HUD:UpdateLureRow()
 			end
 
 			local active = ns.State.runtime.activeLure
@@ -82,6 +99,16 @@ local function HandleFishingLoot()
 		ns.State:RecordCatch()
 		ns.HUD:Update()
 	end
+end
+
+local function HandleEquipmentChange()
+	ns.State:MarkGearBonusDirty()
+	ns.State:RefreshAll()
+	if not ns.State.runtime.hasPole then
+		ns.ActionController:SetSoftTargetActive(false)
+	end
+	ns.ActionController:UpdateBindings()
+	ns.Equipment:SyncSecureButtons()
 end
 
 eventFrame:RegisterEvent("ADDON_LOADED")
@@ -126,6 +153,8 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, _, arg3)
 
 	if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
 		ns.State:MarkBagLuresDirty()
+		ns.State:MarkGearBonusDirty()
+		ns.State:InvalidateFishingSpellCache()
 		FullRefresh()
 		return
 	end
@@ -148,6 +177,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, _, arg3)
 	if event == "PLAYER_REGEN_ENABLED" then
 		ns.State.runtime.inCombat = false
 		ns.State:MarkBagLuresDirty()
+		ns.State:MarkGearBonusDirty()
 		ns.ActionController:OnCombatEnd()
 		ns.Equipment:OnCombatEnd()
 		FullRefresh()
@@ -157,7 +187,6 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, _, arg3)
 	if event == "PLAYER_STARTED_MOVING" then
 		ns.State.runtime.isMoving = true
 		ns.ActionController:UpdateBindings()
-		ns.Equipment:SyncSecureButtons()
 		ns.HUD:Update()
 		return
 	end
@@ -165,7 +194,6 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, _, arg3)
 	if event == "PLAYER_STOPPED_MOVING" then
 		ns.State.runtime.isMoving = false
 		ns.ActionController:UpdateBindings()
-		ns.Equipment:SyncSecureButtons()
 		ns.HUD:Update()
 		return
 	end
@@ -198,13 +226,35 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, _, arg3)
 		return
 	end
 
-	if event == "PLAYER_EQUIPMENT_CHANGED" or event == "UNIT_INVENTORY_CHANGED" then
-		ns.State:RefreshAll()
-		if not ns.State.runtime.hasPole then
-			ns.ActionController:SetSoftTargetActive(false)
+	if event == "PLAYER_EQUIPMENT_CHANGED" then
+		HandleEquipmentChange()
+		ns.HUD:Update()
+		if ns.MinimapUI and ns.MinimapUI.Update then
+			ns.MinimapUI:Update()
 		end
-		ns.ActionController:UpdateBindings()
-		ns.Equipment:SyncSecureButtons()
+		SyncTicker()
+		return
+	end
+
+	if event == "UNIT_INVENTORY_CHANGED" then
+		local mainHandID = GetInventoryItemID and GetInventoryItemID("player", 16) or nil
+		if mainHandID ~= ns.State.runtime.poleItemID then
+			HandleEquipmentChange()
+		else
+			ns.State:RefreshActiveLure()
+			ns.State:RefreshSkill()
+			local z = ns.State.runtime.zone
+			if z then
+				ns.State.runtime.catchChance = ns.State:CalculateCatchChance(
+					ns.State.runtime.effectiveSkill,
+					z.rawZoneSkill,
+					z.minSkill,
+					z.noEscapeSkill
+				)
+			end
+			ns.State:SelectPendingLure()
+			ns.ActionController:UpdateBindings()
+		end
 		ns.HUD:Update()
 		if ns.MinimapUI and ns.MinimapUI.Update then
 			ns.MinimapUI:Update()
@@ -228,12 +278,20 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, _, arg3)
 
 	if event == "SKILL_LINES_CHANGED" then
 		ns.State:MarkBagLuresDirty()
+		ns.State:InvalidateFishingSpellCache()
 		FullRefresh()
 		return
 	end
 
-	if event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" or event == "ZONE_CHANGED_NEW_AREA"
-		or event == "GAME_PAD_ACTIVE_CHANGED" or event == "INPUT_DEVICE_INTERFACE_TRANSITION" then
-		FullRefresh()
+	if event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" or event == "ZONE_CHANGED_NEW_AREA" then
+		ns.State:RefreshZone()
+		ns.ActionController:UpdateBindings()
+		ns.HUD:Update()
+		return
+	end
+
+	if event == "GAME_PAD_ACTIVE_CHANGED" or event == "INPUT_DEVICE_INTERFACE_TRANSITION" then
+		ns.State:RefreshInputStyle()
+		ns.HUD:Update()
 	end
 end)

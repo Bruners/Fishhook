@@ -7,7 +7,7 @@ local category
 local registered = false
 
 local function NotifyRefresh(needsBindingUpdate)
-	ns.State:RefreshAll()
+	ns.State:SelectPendingLure()
 	if needsBindingUpdate then
 		ns.ActionController:UpdateBindings()
 	end
@@ -144,6 +144,12 @@ function Options:Register()
 	AddCheckbox(rootCategory, "SHOW_KEYBIND", "showKeybindHint", L.OPT_SHOW_KEYBIND, L.OPT_SHOW_KEYBIND_TT, true, false)
 	AddCheckbox(rootCategory, "HUD_RIGHTCLICK_OPTS", "hudRightClickOptions", L.OPT_HUD_RIGHTCLICK_OPTS, L.OPT_HUD_RIGHTCLICK_OPTS_TT, true, false)
 	AddCheckbox(rootCategory, "SHOW_MINIMAP", "showMinimapButton", L.OPT_MINIMAP_BTN, L.OPT_MINIMAP_BTN_TT, true, false)
+	AddCheckbox(rootCategory, "SHOW_SESSION_LOG", "showSessionLog", L.OPT_SHOW_SESSION_LOG, L.OPT_SHOW_SESSION_LOG_TT, true, false)
+	AddActionButton(rootLayout, L.OPT_CLEAR_SESSION_LOG, L.OPT_CLEAR_SESSION_LOG_BTN, function()
+		ns.State:ClearSessionLog()
+		ns.HUD:Update()
+		print(L.MSG_SESSION_LOG_CLEARED)
+	end, L.OPT_CLEAR_SESSION_LOG_TT)
 
 	-- Page 2: Casting & Lures
 	AddSectionHeader(castingLayout, L.OPT_SEC_CASTING)
@@ -281,6 +287,10 @@ function Options:RegisterSlashCommands()
 			print(L.MSG_RESET)
 			ns.HUD:ApplyPosition()
 			ns.HUD:Update()
+		elseif cmd == "clear" or cmd == "clearlog" then
+			ns.State:ClearSessionLog()
+			print(L.MSG_SESSION_LOG_CLEARED)
+			ns.HUD:Update()
 		elseif cmd == "status" then
 			ns.State:RefreshAll()
 			local r = ns.State.runtime
@@ -311,6 +321,7 @@ function Options:RegisterSlashCommands()
 			print(L.SLASH_HELP_LURE)
 			print(L.SLASH_HELP_TRAIN)
 			print(L.SLASH_HELP_STATUS)
+			print(L.SLASH_HELP_CLEAR)
 			print(L.SLASH_HELP_RESET)
 		end
 	end

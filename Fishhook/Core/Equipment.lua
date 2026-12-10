@@ -24,16 +24,6 @@ local EQUIP_LOC_TO_SLOT = {
 	INVTYPE_CLOAK = 15,
 }
 
-local function IsFishingPoleItem(itemID)
-	if not (itemID and C_Item and C_Item.GetItemInfoInstant) then
-		return false
-	end
-	local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
-	local weaponClass = (Enum and Enum.ItemClass and Enum.ItemClass.Weapon) or 2
-	local poleSubclass = (Enum and Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Fishingpole) or 20
-	return classID == weaponClass and subClassID == poleSubclass
-end
-
 local function GetItemFishingBonus(itemID, itemLink)
 	local bonus = 0
 	if itemLink and C_Item and C_Item.GetItemStats then
@@ -158,7 +148,7 @@ local function FindBestFishingGearInBags()
 			local itemID = C_Container.GetContainerItemID(bag, slot)
 			if itemID then
 				local link = C_Container.GetContainerItemLink and C_Container.GetContainerItemLink(bag, slot) or nil
-				if IsFishingPoleItem(itemID) then
+				if ns.LureData:IsFishingPoleItem(itemID) then
 					local score = GetItemFishingBonus(itemID, link)
 					local cur = bestBySlot[16]
 					if not cur or score > cur.score then
@@ -237,7 +227,7 @@ function Equipment:RegisterSecureButton(btn, combatOnly)
 			return
 		end
 	end
-	table.insert(secureButtons, { button = btn, combatOnly = (combatOnly == true) })
+	table.insert(secureButtons, { button = btn, combatOnly = (combatOnly == true), lastMacro = false })
 	self:SyncSecureButtons()
 end
 
@@ -255,19 +245,16 @@ function Equipment:BuildCombatWeaponMacro(combatOnly)
 		return nil
 	end
 	local prefix = combatOnly and "/equipslot [combat] " or "/equipslot "
-	local lines = {}
 	local id16 = ExtractItemID(saved[16])
-	if id16 then
-		table.insert(lines, prefix .. "16 item:" .. id16)
-	end
 	local id17 = ExtractItemID(saved[17])
-	if id17 then
-		table.insert(lines, prefix .. "17 item:" .. id17)
+	if id16 and id17 then
+		return prefix .. "16 item:" .. id16 .. "\n" .. prefix .. "17 item:" .. id17
+	elseif id16 then
+		return prefix .. "16 item:" .. id16
+	elseif id17 then
+		return prefix .. "17 item:" .. id17
 	end
-	if #lines == 0 then
-		return nil
-	end
-	return table.concat(lines, "\n")
+	return nil
 end
 
 -- Pre-configure secure buttons out of combat so /equipslot works during combat lockdown.
@@ -278,18 +265,34 @@ function Equipment:SyncSecureButtons()
 	end
 	pendingSecureSync = false
 
+	local hasPole = ns.State.runtime.hasPole
+	local fullMacro, combatMacro = false, false
+
 	for _, entry in ipairs(secureButtons) do
-		local btn = entry.button
 		local macroText = nil
-		if ns.State.runtime.hasPole then
-			macroText = self:BuildCombatWeaponMacro(entry.combatOnly)
+		if hasPole then
+			if entry.combatOnly then
+				if combatMacro == false then
+					combatMacro = self:BuildCombatWeaponMacro(true)
+				end
+				macroText = combatMacro
+			else
+				if fullMacro == false then
+					fullMacro = self:BuildCombatWeaponMacro(false)
+				end
+				macroText = fullMacro
+			end
 		end
-		if macroText then
-			btn:SetAttribute("type1", "macro")
-			btn:SetAttribute("macrotext1", macroText)
-		else
-			btn:SetAttribute("type1", nil)
-			btn:SetAttribute("macrotext1", nil)
+		if entry.lastMacro ~= macroText then
+			local btn = entry.button
+			if macroText then
+				btn:SetAttribute("type1", "macro")
+				btn:SetAttribute("macrotext1", macroText)
+			else
+				btn:SetAttribute("type1", nil)
+				btn:SetAttribute("macrotext1", nil)
+			end
+			entry.lastMacro = macroText
 		end
 	end
 end
@@ -336,7 +339,7 @@ function Equipment:EquipFishingGear()
 			or (slot ~= 16 and entry.score > curScore)
 
 		if shouldSwap then
-			if curLink and not saved[slot] and not (slot == 16 and IsFishingPoleItem(curID)) then
+			if curLink and not saved[slot] and not (slot == 16 and ns.LureData:IsFishingPoleItem(curID)) then
 				saved[slot] = curLink
 			end
 			if slot == 16 then
@@ -350,6 +353,7 @@ function Equipment:EquipFishingGear()
 	end
 
 	pendingCombatRestore = false
+	ns.State:MarkGearBonusDirty()
 	ns.State:RefreshAll()
 	self:SyncSecureButtons()
 	print(L.MSG_GEAR_EQUIPPED_FISHING)
@@ -380,6 +384,7 @@ function Equipment:EquipCombatGear()
 	end
 	RestoreArmorSlots(saved)
 	pendingCombatRestore = false
+	ns.State:MarkGearBonusDirty()
 	ns.State:RefreshAll()
 	self:SyncSecureButtons()
 	print(L.MSG_GEAR_EQUIPPED_COMBAT)
@@ -405,6 +410,7 @@ function Equipment:OnSecureTogglePostClick(btn)
 			RestoreArmorSlots(saved)
 		end
 		pendingCombatRestore = false
+		ns.State:MarkGearBonusDirty()
 		ns.State:RefreshAll()
 		self:SyncSecureButtons()
 		print(L.MSG_GEAR_EQUIPPED_COMBAT)
@@ -435,6 +441,7 @@ function Equipment:OnCombatEnd()
 		end
 		RestoreArmorSlots(saved)
 		pendingCombatRestore = false
+		ns.State:MarkGearBonusDirty()
 		ns.State:RefreshAll()
 		self:SyncSecureButtons()
 		print(ns.L.MSG_GEAR_EQUIPPED_COMBAT)

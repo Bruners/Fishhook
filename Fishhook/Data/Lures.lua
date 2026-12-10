@@ -58,3 +58,13 @@ LureData.FISHING_SPELL_IDS = {
 
 LureData.FISHING_SPELL_LIST = { 7620, 7731, 7732, 18248, 33095, 131474, 131476, 131490 }
 LureData.FISHING_SKILL_LINE_ID = 356
+
+function LureData:IsFishingPoleItem(itemID)
+	if not (itemID and C_Item and C_Item.GetItemInfoInstant) then
+		return false
+	end
+	local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
+	local weaponClass = (Enum and Enum.ItemClass and Enum.ItemClass.Weapon) or 2
+	local poleSubclass = (Enum and Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Fishingpole) or 20
+	return classID == weaponClass and subClassID == poleSubclass
+end
