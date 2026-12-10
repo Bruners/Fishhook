@@ -1,0 +1,12 @@
+package-as: Fishhook
+
+move-folders:
+  Fishhook/Fishhook: Fishhook
+
+ignore:
+  - docs
+  - Screenshots
+  - README.md
+  - .pkgmeta
+  - .gitignore
+  - .git
