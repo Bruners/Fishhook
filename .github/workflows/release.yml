@@ -43,7 +43,7 @@ jobs:
               ;;
           esac
           cat <<'EOF' > release_notes.md
-          ## Fishhook ${TAG_NAME} (WoW Forever `1.60.1`)
+          ## Fishhook: Forever ${TAG_NAME} (WoW Forever `1.60.1`)
 
           ### Installation
           1. Download **`Fishhook-${TAG_NAME}.zip`** below (do **not** use GitHub's `Source code (zip)`).
@@ -52,12 +52,109 @@ jobs:
 
           ### Testing Focus
           - Verify HUD styles (`Minimal`, `Framed (Gold)`, `Transparent`) and `(### effective)` skill readout at `328px` width.
-          - Verify 3-page `/fh` Settings (`Fishhook`, `Casting & Lures`, `Controller`), Right-Click Opens Options toggle, and Reset HUD Position.
+          - Verify 3-page `/fh` Settings (`Fishhook`, `Casting & Lures`, `Controller`), Right-Click Opens Options toggle, Show/Clear Session Catch Log, and Reset HUD Position.
           - Verify Minimap button alignment, in-combat `Equip Weapons` HUD pill + post-combat armor restore, lure vendor `/way` + `Target: <Vendor>` Star marker, and `/fh train` waypoints.
           EOF
           sed -i "s/\${TAG_NAME}/${TAG_NAME}/g" release_notes.md
           gh release create "${TAG_NAME}" "${ZIP_NAME}" \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "Fishhook ${TAG_NAME}" \
+            --title "Fishhook: Forever ${TAG_NAME}" \
             --notes-file release_notes.md \
             ${PRERELEASE_FLAG}
+
+      - name: Upload to CurseForge
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CF_API_KEY}" ]; then
+            echo "CF_API_KEY secret is not set; skipping CurseForge upload."
+            exit 0
+          fi
+
+          PROJECT_ID="$(sed -n 's/^## X-Curse-Project-ID:[[:space:]]*\([0-9][0-9]*\).*/\1/p' repo/Fishhook/Fishhook.toc | head -n1)"
+          if [ -z "${PROJECT_ID}" ]; then
+            echo "Error: ## X-Curse-Project-ID not found in Fishhook/Fishhook.toc"
+            exit 1
+          fi
+
+          ZIP_NAME="Fishhook-${TAG_NAME}.zip"
+          case "${TAG_NAME}" in
+            *alpha*) RELEASE_TYPE="alpha" ;;
+            *beta*|*rc*) RELEASE_TYPE="beta" ;;
+            *) RELEASE_TYPE="release" ;;
+          esac
+          export PROJECT_ID ZIP_NAME RELEASE_TYPE
+
+          curl -sSf -H "X-Api-Token: ${CF_API_KEY}" "https://wow.curseforge.com/api/game/version-types" -o cf_version_types.json
+          curl -sSf -H "X-Api-Token: ${CF_API_KEY}" "https://wow.curseforge.com/api/game/versions" -o cf_versions.json
+
+          python3 - <<'PY'
+          import json, os, sys
+
+          with open("cf_version_types.json", "r", encoding="utf-8") as f:
+              vtypes = json.load(f)
+          with open("cf_versions.json", "r", encoding="utf-8") as f:
+              versions = json.load(f)
+
+          forever_type_ids = {
+              vt.get("id")
+              for vt in vtypes
+              if "forever" in (vt.get("slug") or "").lower()
+              or "forever" in (vt.get("name") or "").lower()
+              or "camelot" in (vt.get("slug") or "").lower()
+          }
+
+          matches = [
+              v for v in versions
+              if v.get("gameVersionTypeID") in forever_type_ids
+              and str(v.get("name", "")).startswith("1.60")
+          ]
+          if not matches:
+              matches = [
+                  v for v in versions
+                  if v.get("gameVersionTypeID") in forever_type_ids
+              ]
+          if not matches:
+              matches = [
+                  v for v in versions
+                  if str(v.get("name", "")).startswith("1.60.")
+              ]
+
+          if not matches:
+              print("No matching WoW Forever / 1.60.x gameVersion ID found on CurseForge.")
+              print("Available CurseForge WoW version types:", [(vt.get("id"), vt.get("slug"), vt.get("name")) for vt in vtypes])
+              sys.exit(1)
+
+          exact = [v for v in matches if v.get("name") == "1.60.1"]
+          chosen = exact[0] if exact else sorted(matches, key=lambda v: v.get("id", 0), reverse=True)[0]
+          print(f"Resolved CurseForge gameVersion: id={chosen['id']} name={chosen.get('name')} typeID={chosen.get('gameVersionTypeID')}")
+
+          with open("release_notes.md", "r", encoding="utf-8") as f:
+              changelog = f.read()
+
+          metadata = {
+              "changelog": changelog,
+              "changelogType": "markdown",
+              "displayName": os.environ["ZIP_NAME"],
+              "gameVersions": [chosen["id"]],
+              "releaseType": os.environ["RELEASE_TYPE"],
+          }
+          with open("cf_metadata.json", "w", encoding="utf-8") as f:
+              json.dump(metadata, f)
+          PY
+
+          RESPONSE_AND_CODE="$(curl -sS -w "\n%{http_code}" \
+            -H "X-Api-Token: ${CF_API_KEY}" \
+            -F "metadata=<cf_metadata.json" \
+            -F "file=@${ZIP_NAME}" \
+            "https://wow.curseforge.com/api/projects/${PROJECT_ID}/upload-file")"
+
+          HTTP_CODE="$(printf '%s\n' "${RESPONSE_AND_CODE}" | tail -n1)"
+          BODY="$(printf '%s\n' "${RESPONSE_AND_CODE}" | sed '$d')"
+          echo "CurseForge upload HTTP ${HTTP_CODE}: ${BODY}"
+          if [ "${HTTP_CODE}" != "200" ] && [ "${HTTP_CODE}" != "201" ]; then
+            exit 1
+          fi
+          
