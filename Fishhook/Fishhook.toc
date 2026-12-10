@@ -1,8 +1,9 @@
 ## Interface: 16001
-## Title: Fishhook
-## Notes: Compact WoW Forever fishing HUD with zone skill requirements, catches-to-level, one-button cast/reel, and auto-lures.
+## Title: Fishhook: Forever
+## Notes: One-button fishing, auto-lures, gear swap, vendor waypoints, and skill HUD for WoW Forever.
 ## Author: LasseBrun
 ## Version: 0.1.0-beta.2
+## X-Curse-Project-ID: 1866113
 ## IconTexture: Interface\AddOns\Fishhook\Media\FishhookIcon
 ## AddonCompartmentFunc: Fishhook_OnAddonCompartmentClick
 ## SavedVariables: FishhookDB

@@ -1,10 +1,10 @@
-# Fishhook (WoW Forever)
+# Fishhook: Forever
 
 Compact World of Warcraft Forever (`1.60.1`, Interface `16001`) fishing addon combining **Fishbringer**-style zone/skill tracking with **Forever Fishing**-style one-button casting, reeling, auto-lures, equipment swapping, and vendor/training waypoints.
 
 ## Features
 
-- **HUD Styles & Compact Layout (`328px`):** Selectable **Transparent**, **Minimal** (default), or **Framed (Gold)** style via Settings or `/fh style`, with adjustable scale (`75%–150%`), lockable position (`Alt+Drag` always works), and `### +## / ### (### effective)` skill readouts.
+- **HUD Styles & Compact Layout (`328px`):** Selectable **Transparent**, **Minimal** (default), or **Framed (Gold)** style via Settings or `/fh style`, with adjustable scale (`75%–150%`), lockable position (`Alt+Drag` always works), `### +## / ### (### effective)` skill readouts, and an optional persistent **Session Catch Log** in the hover tooltip.
 - **Auto-Show on Pole Equip:** Appears automatically when a fishing pole is equipped (or toggle manually with `/fh show`).
 - **Zone & Subzone Fishing Skill Database:** Built-in locale-safe `uiMapID` table with subzone overrides (e.g., *Bay of Storms*, *Jaguero Isle*, *Jademir Lake*), fishable instances, and passive fallback to `LibTouristClassic-1.0` / `LibTourist-3.0` if installed.
 - **Fishbringer Progression & Training Alerts:** Live catch chance %, `%d%% chance to skill up (%d fish)` readout, session/level counters, and training cap alerts (`75` / `150` / `225`) with a clickable `Train next rank!` HUD trigger and `/fh train`.
@@ -38,11 +38,12 @@ Compact World of Warcraft Forever (`1.60.1`, Interface `16001`) fishing addon co
 - `/fh lure` — Set `/way` and Blizzard map pin to the nearest friendly lure vendor in this zone
 - `/fh train` — Set waypoint to the next Fishing rank trainer, book vendor, or quest NPC
 - `/fh status` — Print live skill, zone source, action state, and `SoftTargetInteract` TempCVar status
+- `/fh clear` — Clear the session catch log and session counter
 - `/fh reset` — Reset HUD position and session catch counter
 
 ## Localization
 
-Fishhook ships an addon-local string catalog (`Locales/Base.lua`) covering all `208` keys, with automatic English fallback:
+Fishhook ships an addon-local string catalog (`Locales/Base.lua`) covering all `202` keys, with automatic English fallback:
 
 | Locale | Language | Status |
 |---|---|---|
