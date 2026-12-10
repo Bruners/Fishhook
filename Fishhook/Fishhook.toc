@@ -1,0 +1,32 @@
+## Interface: 16001
+## Title: Fishhook
+## Notes: Compact WoW Forever fishing HUD with zone skill requirements, catches-to-level, one-button cast/reel, and auto-lures.
+## Author: LasseBrun
+## Version: 0.1.0
+## IconTexture: Interface\AddOns\Fishhook\Media\FishhookIcon
+## AddonCompartmentFunc: Fishhook_OnAddonCompartmentClick
+## SavedVariables: FishhookDB
+## SavedVariablesPerCharacter: FishhookCharDB
+## OptionalDeps: LibStub, LibTourist-3.0, LibTouristClassic-1.0, LibDataBroker-1.1
+
+Locales\Base.lua
+Locales\deDE.lua
+Locales\frFR.lua
+Locales\esES.lua
+Locales\esMX.lua
+Locales\ptBR.lua
+Locales\itIT.lua
+Locales\ruRU.lua
+Locales\koKR.lua
+Locales\zhCN.lua
+Locales\zhTW.lua
+Data\Zones.lua
+Data\Vendors.lua
+Data\Lures.lua
+Core\State.lua
+Core\ActionController.lua
+Core\Equipment.lua
+UI\HUD.lua
+UI\Options.lua
+UI\Minimap.lua
+Init.lua
