@@ -210,6 +210,9 @@ local L = {
 	-- Equipment Manager & Minimap
 	BINDING_TOGGLE_GEAR = "Toggle Fishing Gear",
 	MSG_GEAR_COMBAT = "Fishhook: Cannot equip fishing gear while in combat.",
+	MSG_GEAR_DEAD = "Fishhook: Cannot swap gear while dead.",
+	MSG_GEAR_CASTING = "Fishhook: Cannot swap gear while casting or crafting.",
+	MSG_GEAR_BLOCKED = "Fishhook: Could not swap gear right now.",
 	MSG_GEAR_NO_POLE = "Fishhook: No fishing pole found in your bags.",
 	MSG_GEAR_NO_SAVED = "Fishhook: No saved combat gear to restore.",
 	MSG_GEAR_EQUIPPED_FISHING = "Fishhook: Equipped fishing gear.",
@@ -219,6 +222,7 @@ local L = {
 	ALERT_COMBAT_POLE = "In combat with Fishing Pole! Click HUD to equip weapons.",
 	TT_COMBAT_SWAP_TITLE = "Combat Weapon Swap",
 	TT_COMBAT_SWAP_HINT = "Left-click to equip your saved combat weapon(s) immediately. Any fishing armor will restore after combat.",
+	TT_PAUSED_SWAP_HINT = "Left-click to restore your saved combat gear.",
 	MINIMAP_STATUS_FISHING = "Fishing gear equipped",
 	MINIMAP_STATUS_COMBAT = "Combat gear equipped",
 	MINIMAP_HINT_LEFT = "Left-click: Toggle fishing gear",

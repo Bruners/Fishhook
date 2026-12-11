@@ -141,6 +141,28 @@ local function ResolveGamepadFamily()
 	return "xbox"
 end
 
+local TRAVEL_PAUSE_REASONS = {
+	moving = true,
+	falling = true,
+	swimming = true,
+	flying = true,
+}
+
+local function IsPausedWeaponSwapReady()
+	if InCombatLockdown() then
+		return false
+	end
+	local r = ns.State.runtime
+	local ac = ns.ActionController
+	if not (r and r.hasPole and ac and ac.mode == "paused") then
+		return false
+	end
+	if not (ns.Equipment and ns.Equipment:HasSavedCombatWeapon()) then
+		return false
+	end
+	return TRAVEL_PAUSE_REASONS[ac.pauseReason] == true
+end
+
 function HUD:Create()
 	if self.frame then
 		return
@@ -297,14 +319,26 @@ function HUD:Create()
 		end
 		if InCombatLockdown() and btn:GetAttribute("type1") == "macro" and ns.Equipment and ns.Equipment.OnSecureTogglePostClick then
 			ns.Equipment:OnSecureTogglePostClick(btn)
+		elseif button == "LeftButton" and IsPausedWeaponSwapReady() and ns.Equipment and ns.Equipment.EquipCombatGear then
+			ns.Equipment:EquipCombatGear()
+			ns.ActionController:UpdateBindings()
+			HUD:Update()
+			if ns.MinimapUI and ns.MinimapUI.Update then
+				ns.MinimapUI:Update()
+			end
 		end
 	end)
 	f.actionPill:SetScript("OnEnter", function()
 		local r = ns.State.runtime
-		if r.inCombat and r.hasPole and ns.Equipment and ns.Equipment:HasSavedCombatWeapon() then
+		if (r.inCombat or InCombatLockdown()) and r.hasPole and ns.Equipment and ns.Equipment:HasSavedCombatWeapon() then
 			GameTooltip:SetOwner(f.actionPill, "ANCHOR_TOP")
 			GameTooltip:SetText(ns.L.TT_COMBAT_SWAP_TITLE, 1.0, 0.84, 0.40)
 			GameTooltip:AddLine(ns.L.TT_COMBAT_SWAP_HINT, 0.95, 0.95, 0.95, true)
+			GameTooltip:Show()
+		elseif IsPausedWeaponSwapReady() then
+			GameTooltip:SetOwner(f.actionPill, "ANCHOR_TOP")
+			GameTooltip:SetText(ns.L.ACTION_EQUIP_WEAPONS, 1.0, 0.84, 0.40)
+			GameTooltip:AddLine(ns.L.TT_PAUSED_SWAP_HINT, 0.95, 0.95, 0.95, true)
 			GameTooltip:Show()
 		elseif ns.State.db and ns.State.db.showTooltip then
 			HUD:ShowTooltip(f)
@@ -513,6 +547,21 @@ function HUD:UpdateActionPill()
 		f.actionText:ClearAllPoints()
 		f.actionText:SetPoint("CENTER", 0, 0)
 		f.actionText:SetText(ns.L.ACTION_WEAPONS_READY)
+		if not InCombatLockdown() then
+			local w = f.actionText:GetStringWidth() + 14
+			f.actionPill:SetWidth(math.max(104, math.ceil(w)))
+		end
+		return
+	end
+
+	if IsPausedWeaponSwapReady() then
+		f.actionPill.bg:SetColorTexture(0.26, 0.22, 0.14, 0.90)
+		f.actionPill.border:SetColor(0.85, 0.68, 0.32, 0.85)
+		f.actionText:SetTextColor(0.98, 0.92, 0.78)
+		f.actionGlyph:Hide()
+		f.actionText:ClearAllPoints()
+		f.actionText:SetPoint("CENTER", 0, 0)
+		f.actionText:SetText(ns.L.ACTION_EQUIP_WEAPONS)
 		if not InCombatLockdown() then
 			local w = f.actionText:GetStringWidth() + 14
 			f.actionPill:SetWidth(math.max(104, math.ceil(w)))

@@ -131,6 +131,8 @@ eventFrame:RegisterEvent("LOOT_READY")
 eventFrame:RegisterEvent("LOOT_OPENED")
 eventFrame:RegisterEvent("LOOT_CLOSED")
 eventFrame:RegisterEvent("PLAYER_LOGOUT")
+eventFrame:RegisterEvent("PLAYER_ALIVE")
+eventFrame:RegisterEvent("PLAYER_UNGHOST")
 eventFrame:RegisterEvent("GAME_PAD_ACTIVE_CHANGED")
 SafeRegisterEvent(eventFrame, "INPUT_DEVICE_INTERFACE_TRANSITION")
 
@@ -180,6 +182,17 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3)
 
 	if event == "PLAYER_LOGOUT" then
 		ns.ActionController:SetSoftTargetActive(false)
+		return
+	end
+
+	if event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
+		if ns.Equipment and ns.Equipment.OnPlayerAlive then
+			ns.Equipment:OnPlayerAlive()
+		end
+		if not InCombatLockdown() then
+			ns.ActionController:UpdateBindings()
+		end
+		ns.HUD:Update()
 		return
 	end
 

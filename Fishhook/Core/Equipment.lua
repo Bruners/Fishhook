@@ -92,8 +92,22 @@ local function IsEquippedInSlot(targetLinkOrID, dstSlot)
 	return curID == targetID
 end
 
+local function IsPlayerDead()
+	return (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")) == true
+end
+
+local function IsPlayerCastingOrChanneling()
+	if UnitCastingInfo and UnitCastingInfo("player") ~= nil then
+		return true
+	end
+	if UnitChannelInfo and UnitChannelInfo("player") ~= nil then
+		return true
+	end
+	return false
+end
+
 local function EquipFromBags(targetLinkOrID, dstSlot)
-	if InCombatLockdown() then
+	if InCombatLockdown() or IsPlayerDead() or IsPlayerCastingOrChanneling() then
 		return "blocked"
 	end
 	if not targetLinkOrID then
@@ -113,6 +127,9 @@ local function EquipFromBags(targetLinkOrID, dstSlot)
 			ClearCursor()
 		end
 		C_Container.PickupContainerItem(bag, slot)
+		if CursorHasItem and not CursorHasItem() then
+			return "blocked"
+		end
 		EquipCursorItem(dstSlot)
 		if CursorHasItem and CursorHasItem() then
 			if ClearCursor then
@@ -184,11 +201,34 @@ local function HasPendingArmor(saved)
 end
 
 local function RestoreArmorSlots(saved)
+	local swappedCount, blockedCount = 0, 0
 	for slot, link in pairs(saved) do
 		if slot ~= 16 and slot ~= 17 and link then
-			EquipFromBags(link, slot)
+			local res = EquipFromBags(link, slot)
+			if res == "swapped" then
+				swappedCount = swappedCount + 1
+			elseif res == "blocked" then
+				blockedCount = blockedCount + 1
+			end
 		end
 	end
+	return swappedCount, blockedCount
+end
+
+local function RestoreSavedGear(saved)
+	local swappedCount, blockedCount = 0, 0
+	for _, slot in ipairs({ 16, 17 }) do
+		if saved[slot] then
+			local res = EquipFromBags(saved[slot], slot)
+			if res == "swapped" then
+				swappedCount = swappedCount + 1
+			elseif res == "blocked" then
+				blockedCount = blockedCount + 1
+			end
+		end
+	end
+	local armorSwapped, armorBlocked = RestoreArmorSlots(saved)
+	return swappedCount + armorSwapped, blockedCount + armorBlocked
 end
 
 function Equipment:Init()
@@ -313,8 +353,16 @@ end
 
 function Equipment:EquipFishingGear()
 	local L = ns.L
+	if IsPlayerDead() then
+		print(L.MSG_GEAR_DEAD)
+		return
+	end
 	if InCombatLockdown() then
 		print(L.MSG_GEAR_COMBAT)
+		return
+	end
+	if IsPlayerCastingOrChanneling() then
+		print(L.MSG_GEAR_CASTING)
 		return
 	end
 
@@ -326,32 +374,47 @@ function Equipment:EquipFishingGear()
 	end
 
 	local charDb = ns.State.charDb
-	if not ns.State.runtime.hasPole or type(charDb.savedCombatGear) ~= "table" then
-		charDb.savedCombatGear = {}
+	local hadPole = ns.State.runtime.hasPole
+	local nextSaved = {}
+	if hadPole and type(charDb.savedCombatGear) == "table" then
+		for k, v in pairs(charDb.savedCombatGear) do
+			nextSaved[k] = v
+		end
 	end
-	local saved = charDb.savedCombatGear
 
+	local swappedCount, blockedCount = 0, 0
 	for slot, entry in pairs(bestBySlot) do
 		local curID = GetInventoryItemID and GetInventoryItemID("player", slot) or nil
 		local curLink = GetInventoryItemLink and GetInventoryItemLink("player", slot) or nil
 		local curScore = curID and GetItemFishingBonus(curID, curLink) or -1
-		local shouldSwap = (slot == 16 and (not ns.State.runtime.hasPole or entry.score > curScore))
+		local shouldSwap = (slot == 16 and (not hadPole or entry.score > curScore))
 			or (slot ~= 16 and entry.score > curScore)
 
 		if shouldSwap then
-			if curLink and not saved[slot] and not (slot == 16 and ns.LureData:IsFishingPoleItem(curID)) then
-				saved[slot] = curLink
-			end
-			if slot == 16 then
-				local offHandLink = GetInventoryItemLink and GetInventoryItemLink("player", 17) or nil
-				if offHandLink and not saved[17] then
-					saved[17] = offHandLink
+			local offHandLink = (slot == 16 and GetInventoryItemLink) and GetInventoryItemLink("player", 17) or nil
+			local res = EquipFromBags(entry.link or entry.itemID, slot)
+			if res == "swapped" then
+				swappedCount = swappedCount + 1
+				if curLink and not nextSaved[slot] and not (slot == 16 and ns.LureData:IsFishingPoleItem(curID)) then
+					nextSaved[slot] = curLink
 				end
+				if slot == 16 and offHandLink and not nextSaved[17] then
+					nextSaved[17] = offHandLink
+				end
+			elseif res == "blocked" then
+				blockedCount = blockedCount + 1
 			end
-			EquipFromBags(entry.link or entry.itemID, slot)
 		end
 	end
 
+	if swappedCount == 0 and blockedCount > 0 then
+		print(L.MSG_GEAR_BLOCKED)
+		return
+	end
+
+	if swappedCount > 0 then
+		charDb.savedCombatGear = nextSaved
+	end
 	pendingCombatRestore = false
 	ns.State:MarkGearBonusDirty()
 	ns.State:RefreshAll()
@@ -361,6 +424,10 @@ end
 
 function Equipment:EquipCombatGear()
 	local L = ns.L
+	if IsPlayerDead() then
+		print(L.MSG_GEAR_DEAD)
+		return
+	end
 	local charDb = ns.State.charDb
 	local saved = charDb and charDb.savedCombatGear or nil
 
@@ -375,14 +442,17 @@ function Equipment:EquipCombatGear()
 		print(L.MSG_GEAR_COMBAT_QUEUED)
 		return
 	end
+	if IsPlayerCastingOrChanneling() then
+		print(L.MSG_GEAR_CASTING)
+		return
+	end
 
-	if saved[16] then
-		EquipFromBags(saved[16], 16)
+	local swappedCount, blockedCount = RestoreSavedGear(saved)
+	if swappedCount == 0 and blockedCount > 0 then
+		print(L.MSG_GEAR_BLOCKED)
+		return
 	end
-	if saved[17] then
-		EquipFromBags(saved[17], 17)
-	end
-	RestoreArmorSlots(saved)
+
 	pendingCombatRestore = false
 	ns.State:MarkGearBonusDirty()
 	ns.State:RefreshAll()
@@ -392,6 +462,10 @@ end
 
 function Equipment:OnSecureTogglePostClick(btn)
 	local L = ns.L
+	if IsPlayerDead() then
+		print(L.MSG_GEAR_DEAD)
+		return
+	end
 	local ranMacro = (btn and btn:GetAttribute("type1") == "macro")
 
 	if ranMacro then
@@ -405,14 +479,23 @@ function Equipment:OnSecureTogglePostClick(btn)
 			end
 			return
 		end
-
-		if saved and next(saved) then
-			RestoreArmorSlots(saved)
+		if IsPlayerCastingOrChanneling() then
+			print(L.MSG_GEAR_CASTING)
+			return
 		end
-		pendingCombatRestore = false
+
+		local armorSwapped, armorBlocked = 0, 0
+		if saved and next(saved) then
+			armorSwapped, armorBlocked = RestoreArmorSlots(saved)
+		end
 		ns.State:MarkGearBonusDirty()
 		ns.State:RefreshAll()
 		self:SyncSecureButtons()
+		if (ns.State.runtime.hasPole and armorSwapped == 0) or (armorBlocked > 0 and armorSwapped == 0 and ns.State.runtime.hasPole) then
+			print(L.MSG_GEAR_BLOCKED)
+			return
+		end
+		pendingCombatRestore = false
 		print(L.MSG_GEAR_EQUIPPED_COMBAT)
 		return
 	end
@@ -432,24 +515,26 @@ end
 
 function Equipment:OnCombatEnd()
 	local saved = ns.State.charDb and ns.State.charDb.savedCombatGear or nil
-	if pendingCombatRestore and not InCombatLockdown() and saved and next(saved) then
-		if saved[16] then
-			EquipFromBags(saved[16], 16)
+	if pendingCombatRestore and not InCombatLockdown() and not IsPlayerDead() and not IsPlayerCastingOrChanneling() and saved and next(saved) then
+		local swappedCount, blockedCount = RestoreSavedGear(saved)
+		if swappedCount > 0 or blockedCount == 0 then
+			pendingCombatRestore = false
+			ns.State:MarkGearBonusDirty()
+			ns.State:RefreshAll()
+			self:SyncSecureButtons()
+			print(ns.L.MSG_GEAR_EQUIPPED_COMBAT)
 		end
-		if saved[17] then
-			EquipFromBags(saved[17], 17)
-		end
-		RestoreArmorSlots(saved)
-		pendingCombatRestore = false
-		ns.State:MarkGearBonusDirty()
-		ns.State:RefreshAll()
-		self:SyncSecureButtons()
-		print(ns.L.MSG_GEAR_EQUIPPED_COMBAT)
 		return
 	end
 
 	if pendingSecureSync and not InCombatLockdown() then
 		self:SyncSecureButtons()
+	end
+end
+
+function Equipment:OnPlayerAlive()
+	if not IsPlayerDead() then
+		self:OnCombatEnd()
 	end
 end
 
