@@ -491,7 +491,9 @@ function Equipment:OnSecureTogglePostClick(btn)
 		ns.State:MarkGearBonusDirty()
 		ns.State:RefreshAll()
 		self:SyncSecureButtons()
-		if (ns.State.runtime.hasPole and armorSwapped == 0) or (armorBlocked > 0 and armorSwapped == 0 and ns.State.runtime.hasPole) then
+		-- /equipslot updates slot 16 asynchronously on server ack (PLAYER_EQUIPMENT_CHANGED), so do not treat
+		-- a still-equipped pole on the same frame as a blocked swap; only report blocked if armor swaps failed.
+		if armorBlocked > 0 and armorSwapped == 0 then
 			print(L.MSG_GEAR_BLOCKED)
 			return
 		end
@@ -501,7 +503,7 @@ function Equipment:OnSecureTogglePostClick(btn)
 	end
 
 	if InCombatLockdown() then
-		print(L.MSG_GEAR_COMBAT)
+		print(L.MSG_GEAR_COMBAT)w
 		return
 	end
 
