@@ -1,10 +1,10 @@
-# Fishhook — Next Session Plan
+# Fishhook: Forever — Next Session Plan
 
 ## 1. Current State Snapshot
 - **Target Client:** WoW Forever (`forever`, pinned `1.60.1.71037`, `## Interface: 16001`, commit `734f065329cff4992835b01a84f210a297db91b6`).
-- **Addon Root:** `f:\Github\Fish\Fishhook\` (`1` TOC, `22` Lua references, `1` `128x128` 32-bit RGBA TGA icon, `Bindings.xml`).
-- **SavedVariables:** `FishhookDB` (account-wide), `FishhookCharDB` (per-character).
-- **Locales Shipped:** `Locales/Base.lua` (`enUS`/`enGB`) plus all `10` official client locales (`deDE`, `frFR`, `esES`, `esMX`, `ptBR`, `itIT`, `ruRU`, `koKR`, `zhCN`, `zhTW` — `208` keys each, `0` parity errors; all 10 non-English locales are initial unreviewed translations).
+- **Addon Root:** `f:\Github\Fish\Fishhook\` (`1` TOC with `## Title: Fishhook: Forever` and `## X-Curse-Project-ID: 1866113`, `22` TOC references, `1` `128x128` 32-bit RGBA TGA icon, `Bindings.xml`).
+- **SavedVariables:** `FishhookDB` (account-wide), `FishhookCharDB` (per-character, including `sessionLog`).
+- **Locales Shipped:** `Locales/Base.lua` (`enUS`/`enGB`) plus all `10` official client locales (`deDE`, `frFR`, `esES`, `esMX`, `ptBR`, `itIT`, `ruRU`, `koKR`, `zhCN`, `zhTW` — `206` keys each, `0` parity errors, `0` unused/missing keys; all 10 non-English locales are initial unreviewed translations).
 - **Latest Static Validation:** `validate-addon.mjs "f:\Github\Fish\Fishhook" --target forever` passed (`Checked 1 TOC(s), 22 reference(s), 1 TGA texture(s)`, `0` errors, `0` warnings).
 - **Hard Constraints:**
   - Never write or modify files outside `f:\Github\Fish` (user copies `f:\Github\Fish\Fishhook` → `_forever_\Interface\AddOns\Fishhook` and runs `/reload`).
@@ -40,14 +40,14 @@
 
 ## 3. Workstream 2 — Add All Remaining Official WoW Client Locales (Completed)
 
-- **Current:** `Base.lua` (`enUS`/`enGB`) + `deDE.lua` (`208` keys each).
-- **Remaining 9 `GetLocale()` client locales:** `frFR`, `esES`, `esMX`, `ptBR`, `itIT`, `ruRU`, `koKR`, `zhCN`, `zhTW`.
+- **Current:** `Base.lua` (`enUS`/`enGB`) + 10 client locales (`206` keys each).
+- **Remaining 9 `GetLocale()` client locales (added):** `frFR`, `esES`, `esMX`, `ptBR`, `itIT`, `ruRU`, `koKR`, `zhCN`, `zhTW`.
 - **Implementation Rules (per `wow-addon-development/references/LOCALIZATION.md`):**
   1. Create `Fishhook/Locales/<locale>.lua` for all 9 locales, loaded in [Fishhook.toc](file:///f:/Github/Fish/Fishhook/Fishhook.toc) right after `Locales\deDE.lua` and before `Data\Zones.lua`.
   2. Guard each file with `if GetLocale() ~= "<locale>" then return end` and encode in UTF-8 without BOM.
   3. Include an honest top comment on each new/unreviewed file:
      `-- Note: Initial <Language> translation (unreviewed; placeholder parity verified against Base.lua).`
-  4. Translate all `208` keys naturally into established WoW terminology (e.g., Fishing skill, lure, bait, trainer, gamepad glyphs), keeping exact `%d`, `%s`, `%.1f`, and `%%` specifier counts/types.
+  4. Translate all `206` live keys naturally into established WoW terminology (e.g., Fishing skill, lure, bait, trainer, gamepad glyphs), keeping exact `%d`, `%s`, `%.1f`, and `%%` specifier counts/types.
   5. Keep Blizzard Settings labels concise (~26–28 chars left column, ~22–24 chars dropdown items) and HUD Row 1–4 strings compact so nothing truncates or wraps awkwardly at `328px` HUD width.
   6. Note: Zone names, subzone names, spells, poles, and lures already localize natively via Blizzard APIs (`C_Map`, `C_Spell`, `C_Item`, `GetSubZoneText`). `Zones.lua` `fish` tooltip notes remain English unless localized later.
 
@@ -76,6 +76,7 @@ After copying `f:\Github\Fish\Fishhook` → `_forever_\Interface\AddOns\Fishhook
 5. **In-Combat Weapon Swap:** Equip fishing gear via Fishhook, enter combat, confirm `UIErrorsFrame` warning + red `Equip Weapons` HUD pill, click HUD pill to swap back to saved combat weapons immediately, and confirm fishing armor restores on combat end.
 6. **Lure Vendor `/way` & Star Mark:** With 0 lures in bags, confirm `Buy lures: <Hub>` when far → click to verify `[Map Pin]` in chat → approach town to verify switch to `Buy lures: <Vendor>` → verify `Target: <Vendor>` when pin is active & near → click to target vendor and apply Star marker with zero Swatter errors.
 7. **Training Waypoints:** Click `Train next rank!` (when capped at `75`/`150`/`225`) and run `/fh train` across tiers (`75`, `150`, `225`, `300`).
+8. **Trimmed Tooltip, Session Catch Log & Reset Modes:** Catch a few fish/items, hover the HUD to verify HUD-duplicated stats are omitted and caught items appear with quality colors, icons, and counts under `Session Catch Log`; run `/reload` to verify mid-session persistence; test **Reset Session** modes (`On Login`, `On Zone Change`, `On Pole Equip` including combat weapon swap continuity, and `Manual Only`); verify `FishhookCharDB.catchHistory` retains compact numeric `itemID`/zone counts; and test both **Clear Session Catch Log** and `/fh clear`.
 
 ---
 

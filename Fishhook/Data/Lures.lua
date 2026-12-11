@@ -7,8 +7,8 @@ ns.LureData = LureData
 LureData.LURES = {
 	{ itemID = 6533,  bonus = 100, duration = 600, reqSkill = 100, defaultName = "Aquadynamic Fish Attractor" },
 	{ itemID = 34861, bonus = 100, duration = 600, reqSkill = 100, defaultName = "Sharpened Fish Hook" },
-	{ itemID = 6532,  bonus = 75,  duration = 600, reqSkill = 50,  defaultName = "Bright Baubles" },
-	{ itemID = 7307,  bonus = 75,  duration = 600, reqSkill = 50,  defaultName = "Flesh Eating Worm" },
+	{ itemID = 6532,  bonus = 75,  duration = 600, reqSkill = 100, defaultName = "Bright Baubles" },
+	{ itemID = 7307,  bonus = 75,  duration = 600, reqSkill = 100, defaultName = "Flesh Eating Worm" },
 	{ itemID = 6530,  bonus = 50,  duration = 600, reqSkill = 50,  defaultName = "Nightcrawlers" },
 	{ itemID = 6811,  bonus = 50,  duration = 600, reqSkill = 50,  defaultName = "Aquadynamic Fish Lens" },
 	{ itemID = 6529,  bonus = 25,  duration = 600, reqSkill = 1,   defaultName = "Shiny Bauble" },

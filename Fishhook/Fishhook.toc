@@ -8,7 +8,7 @@
 ## AddonCompartmentFunc: Fishhook_OnAddonCompartmentClick
 ## SavedVariables: FishhookDB
 ## SavedVariablesPerCharacter: FishhookCharDB
-## OptionalDeps: LibStub, LibTourist-3.0, LibTouristClassic-1.0, LibDataBroker-1.1
+## OptionalDeps: LibStub, LibDataBroker-1.1
 
 Locales\Base.lua
 Locales\deDE.lua

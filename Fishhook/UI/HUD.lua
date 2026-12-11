@@ -693,8 +693,6 @@ function HUD:Update()
 		displayArea = zone.subZoneName .. " (" .. L.SOURCE_SUBZONE .. ")"
 	elseif zone.source == "instance" then
 		displayArea = displayArea .. " (" .. L.SOURCE_INSTANCE .. ")"
-	elseif zone.source == "libtourist" then
-		displayArea = displayArea .. " (" .. L.SOURCE_LIBTOURIST .. ")"
 	end
 	f.zoneText:SetText(displayArea)
 
@@ -816,8 +814,6 @@ function HUD:ShowTooltip(owner)
 		GameTooltip:AddLine(L.TT_SOURCE_SUBZONE, 0.65, 0.70, 0.76)
 	elseif zone.source == "instance" then
 		GameTooltip:AddLine(L.TT_SOURCE_INSTANCE, 0.65, 0.70, 0.76)
-	elseif zone.source == "libtourist" then
-		GameTooltip:AddLine(L.TT_SOURCE_LIBTOURIST, 0.65, 0.70, 0.76)
 	elseif zone.source == "unknown" then
 		GameTooltip:AddLine(L.TT_SOURCE_UNKNOWN, 0.65, 0.70, 0.76)
 	end

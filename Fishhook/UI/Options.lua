@@ -145,6 +145,12 @@ function Options:Register()
 	AddCheckbox(rootCategory, "HUD_RIGHTCLICK_OPTS", "hudRightClickOptions", L.OPT_HUD_RIGHTCLICK_OPTS, L.OPT_HUD_RIGHTCLICK_OPTS_TT, true, false)
 	AddCheckbox(rootCategory, "SHOW_MINIMAP", "showMinimapButton", L.OPT_MINIMAP_BTN, L.OPT_MINIMAP_BTN_TT, true, false)
 	AddCheckbox(rootCategory, "SHOW_SESSION_LOG", "showSessionLog", L.OPT_SHOW_SESSION_LOG, L.OPT_SHOW_SESSION_LOG_TT, true, false)
+	AddDropdown(rootCategory, "SESSION_RESET_MODE", "sessionResetMode", L.OPT_SESSION_RESET, L.OPT_SESSION_RESET_TT, "login", {
+		{ value = "login", label = L.OPT_SESSION_RESET_LOGIN },
+		{ value = "zone", label = L.OPT_SESSION_RESET_ZONE },
+		{ value = "pole", label = L.OPT_SESSION_RESET_POLE },
+		{ value = "manual", label = L.OPT_SESSION_RESET_MANUAL },
+	}, false)
 	AddActionButton(rootLayout, L.OPT_CLEAR_SESSION_LOG, L.OPT_CLEAR_SESSION_LOG_BTN, function()
 		ns.State:ClearSessionLog()
 		ns.HUD:Update()

@@ -125,27 +125,6 @@ local function BuildResult(uiMapID, zoneName, subZoneName, rawSkill, fish, sourc
 	}
 end
 
-local function TryLibTourist(uiMapID, zoneName)
-	if not LibStub then
-		return nil, nil
-	end
-	local tourist = LibStub("LibTouristClassic-1.0", true) or LibStub("LibTourist-3.0", true)
-	if not tourist or not tourist.GetFishingLevel then
-		return nil, nil
-	end
-	local ok, low, high = pcall(tourist.GetFishingLevel, tourist, uiMapID)
-	if (not ok or not low) and zoneName and zoneName ~= "" then
-		ok, low, high = pcall(tourist.GetFishingLevel, tourist, zoneName)
-	end
-	if ok and type(low) == "number" and low > 0 then
-		if type(high) ~= "number" or high < low then
-			high = low + 95
-		end
-		return low, high
-	end
-	return nil, nil
-end
-
 -- Resolve current player instance, subzone, or zone fishing thresholds cleanly across locales.
 function ZoneData:GetCurrentZoneFishingInfo()
 	local zoneName = (GetRealZoneText and GetRealZoneText()) or ns.L.UNKNOWN_ZONE
@@ -176,14 +155,6 @@ function ZoneData:GetCurrentZoneFishingInfo()
 	local builtIn = uiMapID and BY_MAP_ID[uiMapID] or nil
 	if builtIn then
 		return BuildResult(uiMapID, zoneName, subZoneName, builtIn.raw, builtIn.fish, "builtin")
-	end
-
-	local touristLow, touristHigh = TryLibTourist(uiMapID, zoneName)
-	if touristLow then
-		local res = BuildResult(uiMapID, zoneName, subZoneName, touristHigh - 95, nil, "libtourist")
-		res.minSkill = touristLow
-		res.noEscapeSkill = touristHigh
-		return res
 	end
 
 	return BuildResult(uiMapID, zoneName, subZoneName, nil, nil, "unknown")

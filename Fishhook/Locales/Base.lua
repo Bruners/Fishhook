@@ -7,7 +7,6 @@ local L = {
 	-- HUD Header & Sources
 	SOURCE_SUBZONE = "Subzone",
 	SOURCE_INSTANCE = "Instance",
-	SOURCE_LIBTOURIST = "LibTourist",
 	UNKNOWN_ZONE = "Unknown Zone",
 
 	-- HUD Skill & Catch Readouts
@@ -66,7 +65,6 @@ local L = {
 	-- Tooltip Lines
 	TT_SOURCE_SUBZONE = "Classic Azeroth Subzone Override",
 	TT_SOURCE_INSTANCE = "Classic Azeroth Fishable Instance",
-	TT_SOURCE_LIBTOURIST = "Resolved via LibTourist fallback",
 	TT_SOURCE_UNKNOWN = "No zone fishing data available",
 	TT_POLE_BONUS = "Equipped Pole",
 	TT_GEAR_BONUS = "Fishing Gear Bonus",
@@ -127,6 +125,12 @@ local L = {
 	OPT_MINIMAP_BTN_TT = "Show the Fishhook minimap button for one-click fishing gear swaps.",
 	OPT_SHOW_SESSION_LOG = "Show Session Catch Log",
 	OPT_SHOW_SESSION_LOG_TT = "Record caught fish and items in this session (saved across /reload) and list them in the HUD hover tooltip.",
+	OPT_SESSION_RESET = "Reset Session",
+	OPT_SESSION_RESET_TT = "Choose when the session catch counter and session catch log automatically reset. All-time catch history is never cleared.",
+	OPT_SESSION_RESET_LOGIN = "On Login",
+	OPT_SESSION_RESET_ZONE = "On Zone Change",
+	OPT_SESSION_RESET_POLE = "On Pole Equip",
+	OPT_SESSION_RESET_MANUAL = "Manual Only",
 	OPT_CLEAR_SESSION_LOG = "Clear Session Catch Log",
 	OPT_CLEAR_SESSION_LOG_BTN = "Clear",
 	OPT_CLEAR_SESSION_LOG_TT = "Clear all recorded catches from the session log and reset the session counter without moving the HUD.",

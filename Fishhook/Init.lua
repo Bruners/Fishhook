@@ -134,7 +134,7 @@ eventFrame:RegisterEvent("PLAYER_LOGOUT")
 eventFrame:RegisterEvent("GAME_PAD_ACTIVE_CHANGED")
 SafeRegisterEvent(eventFrame, "INPUT_DEVICE_INTERFACE_TRANSITION")
 
-eventFrame:SetScript("OnEvent", function(self, event, arg1, _, arg3)
+eventFrame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3)
 	if event == "ADDON_LOADED" then
 		if arg1 ~= addonName then
 			return
@@ -151,11 +151,30 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, _, arg3)
 		return
 	end
 
-	if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
+	if event == "PLAYER_LOGIN" then
 		ns.State:MarkBagLuresDirty()
 		ns.State:MarkGearBonusDirty()
 		ns.State:InvalidateFishingSpellCache()
 		FullRefresh()
+		return
+	end
+
+	if event == "PLAYER_ENTERING_WORLD" then
+		if arg1 == true then
+			ns.State:StartNewSession()
+		elseif arg2 == true then
+			ns.State:RestoreSessionOnReload()
+		end
+		ns.State:MarkBagLuresDirty()
+		ns.State:MarkGearBonusDirty()
+		ns.State:InvalidateFishingSpellCache()
+		FullRefresh()
+		if arg1 == true or arg2 == true then
+			ns.State:SyncSessionZoneKey()
+		else
+			ns.State:OnZoneChanged()
+			ns.HUD:Update()
+		end
 		return
 	end
 
@@ -166,6 +185,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, _, arg3)
 
 	if event == "PLAYER_REGEN_DISABLED" then
 		ns.State.runtime.inCombat = true
+		ns.State:OnCombatStartSessionCheck()
 		ns.ActionController:OnCombatStart()
 		if ns.Equipment and ns.Equipment.OnCombatStart then
 			ns.Equipment:OnCombatStart()
@@ -285,6 +305,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, _, arg3)
 
 	if event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" or event == "ZONE_CHANGED_NEW_AREA" then
 		ns.State:RefreshZone()
+		ns.State:OnZoneChanged()
 		ns.ActionController:UpdateBindings()
 		ns.HUD:Update()
 		return

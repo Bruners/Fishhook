@@ -71,6 +71,7 @@ State.DEFAULTS = {
 
 	manualShowOverride = false,
 	showMinimapButton = true,
+	sessionResetMode = "login",
 	minimapAngle = 220,
 	position = {
 		point = "CENTER",
@@ -84,8 +85,13 @@ State.CHAR_DEFAULTS = {
 	lastKnownRank = 0,
 	catchesSinceSkillUp = 0,
 	totalCatches = 0,
+	sessionCaught = 0,
 	savedCombatGear = {},
 	sessionLog = {},
+	catchHistory = {
+		items = {},
+		zones = {},
+	},
 }
 
 State.runtime = {
@@ -130,6 +136,16 @@ State.runtime = {
 }
 
 local MAX_FISHING_CAP = 300
+local MAX_HISTORY_ZONES = 100
+local MAX_HISTORY_ITEMS = 250
+
+local function CountTableKeys(t)
+	local n = 0
+	for _ in pairs(t) do
+		n = n + 1
+	end
+	return n
+end
 
 function State:InitSavedVariables()
 	if type(FishhookDB) ~= "table" then
@@ -153,15 +169,84 @@ function State:InitSavedVariables()
 	if FishhookDB.lureDisplayMode ~= "compact" and FishhookDB.lureDisplayMode ~= "named" then
 		FishhookDB.lureDisplayMode = "compact"
 	end
+	if FishhookDB.sessionResetMode ~= "login" and FishhookDB.sessionResetMode ~= "zone"
+		and FishhookDB.sessionResetMode ~= "pole" and FishhookDB.sessionResetMode ~= "manual" then
+		FishhookDB.sessionResetMode = "login"
+	end
 
 	self.db = FishhookDB
 	self.charDb = FishhookCharDB
 end
 
+local lastSessionZoneKey = nil
+local combatInterruptedPole = false
+local lastKnownHasPole = nil
+
+local function ResolveZoneKey(zone)
+	if zone and type(zone.uiMapID) == "number" and zone.uiMapID > 0 then
+		return zone.uiMapID
+	end
+	if zone and zone.source == "instance" and GetInstanceInfo then
+		local instID = select(8, GetInstanceInfo())
+		if type(instID) == "number" and instID > 0 then
+			return "i:" .. instID
+		end
+	end
+	return nil
+end
+
 function State:ClearSessionLog()
 	self.runtime.sessionCaught = 0
 	if self.charDb then
+		self.charDb.sessionCaught = 0
 		self.charDb.sessionLog = {}
+	end
+end
+
+function State:StartNewSession()
+	if self.db and self.db.sessionResetMode == "manual" then
+		self:RestoreSessionOnReload()
+		return
+	end
+	self:ClearSessionLog()
+end
+
+function State:RestoreSessionOnReload()
+	if self.charDb then
+		self.runtime.sessionCaught = self.charDb.sessionCaught or 0
+	end
+end
+
+function State:SyncSessionZoneKey()
+	lastSessionZoneKey = ResolveZoneKey(self.runtime.zone)
+end
+
+function State:OnZoneChanged()
+	local nextKey = ResolveZoneKey(self.runtime.zone)
+	if not nextKey then
+		return
+	end
+	if self.db and self.db.sessionResetMode == "zone" and lastSessionZoneKey ~= nil and nextKey ~= lastSessionZoneKey then
+		self:ClearSessionLog()
+	end
+	lastSessionZoneKey = nextKey
+end
+
+function State:OnCombatStartSessionCheck()
+	if self.runtime.hasPole then
+		combatInterruptedPole = true
+	end
+end
+
+local function HandlePoleTransition(self, prevHasPole, nowHasPole)
+	if (not prevHasPole) and nowHasPole then
+		if combatInterruptedPole then
+			combatInterruptedPole = false
+		elseif self.db and self.db.sessionResetMode == "pole" then
+			self:ClearSessionLog()
+		end
+	elseif prevHasPole and (not nowHasPole) and (not self.runtime.inCombat) and (not InCombatLockdown()) then
+		combatInterruptedPole = false
 	end
 end
 
@@ -348,6 +433,12 @@ function State:RefreshPole()
 	if r.poleItemID ~= prevPoleID then
 		gearBonusDirty = true
 	end
+
+	local prevHasPole = lastKnownHasPole
+	lastKnownHasPole = r.hasPole
+	if prevHasPole ~= nil and prevHasPole ~= r.hasPole then
+		HandlePoleTransition(self, prevHasPole, r.hasPole)
+	end
 end
 
 local function GetItemIcon(itemID)
@@ -357,14 +448,15 @@ local function GetItemIcon(itemID)
 	return select(5, C_Item.GetItemInfoInstant(itemID))
 end
 
+-- Both C_Item.GetWeaponEnchantInfo().timeLeft and legacy GetWeaponEnchantInfo() return milliseconds.
 local function NormalizeEnchantSeconds(rawTime)
+	if (issecretvalue and issecretvalue(rawTime)) or (canaccessvalue and not canaccessvalue(rawTime)) then
+		return 0
+	end
 	if type(rawTime) ~= "number" or rawTime <= 0 then
 		return 0
 	end
-	if rawTime > 7200 then
-		return math.floor(rawTime / 1000)
-	end
-	return math.floor(rawTime)
+	return math.ceil(rawTime / 1000)
 end
 
 local function BuildActiveLure(enchantID, rawTimeLeft, rawIconID, r)
@@ -439,7 +531,7 @@ function State:FindBagLures()
 
 	local available = {}
 	local seenID = {}
-	local maxBag = NUM_BAG_SLOTS or 4
+	local maxBag = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
 	local earliestExpiry = 0
 
 	if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemID) then
@@ -513,8 +605,12 @@ function State:SelectPendingLure()
 		return nil
 	end
 
+	local activeLureBonus = (r.activeLure and activeRemaining > 0) and (r.activeLure.bonus or 0) or 0
+	local otherBonus = math.max(0, (r.tempPoints or 0) - activeLureBonus)
+	local baseWithoutLure = r.baseRank + r.gearBonus + otherBonus
+
 	if db.autoLureMode == "smart" then
-		if not zoneCap or r.effectiveSkill >= zoneCap then
+		if not zoneCap or baseWithoutLure >= zoneCap then
 			r.pendingLure = nil
 			return nil
 		end
@@ -526,13 +622,17 @@ function State:SelectPendingLure()
 	end
 
 	local chosen = bagLures[1]
-	if db.lurePriority == "lowest" and zoneCap then
-		local deficit = math.max(0, zoneCap - (r.baseRank + r.gearBonus))
-		for i = #bagLures, 1, -1 do
-			if bagLures[i].bonus >= deficit then
-				chosen = bagLures[i]
-				break
+	if db.lurePriority == "lowest" then
+		if zoneCap then
+			local deficit = math.max(0, zoneCap - baseWithoutLure)
+			for i = #bagLures, 1, -1 do
+				if bagLures[i].bonus >= deficit then
+					chosen = bagLures[i]
+					break
+				end
 			end
+		else
+			chosen = bagLures[#bagLures]
 		end
 	end
 
@@ -611,17 +711,60 @@ local function IsSafeValue(val)
 	return true
 end
 
+local function RecordAllTimeCatch(charDb, zone, itemID, qty)
+	if type(itemID) ~= "number" or itemID <= 0 then
+		return
+	end
+	if type(charDb.catchHistory) ~= "table" then
+		charDb.catchHistory = { items = {}, zones = {} }
+	end
+	local history = charDb.catchHistory
+	if type(history.items) ~= "table" then
+		history.items = {}
+	end
+	if type(history.zones) ~= "table" then
+		history.zones = {}
+	end
+
+	local items = history.items
+	if items[itemID] or CountTableKeys(items) < MAX_HISTORY_ITEMS then
+		items[itemID] = (items[itemID] or 0) + qty
+	end
+
+	local zoneKey = ResolveZoneKey(zone)
+
+	if zoneKey then
+		local zones = history.zones
+		local zTable = zones[zoneKey]
+		if type(zTable) ~= "table" then
+			if CountTableKeys(zones) >= MAX_HISTORY_ZONES then
+				return
+			end
+			zTable = {}
+			zones[zoneKey] = zTable
+		end
+		if zTable[itemID] or CountTableKeys(zTable) < MAX_HISTORY_ITEMS then
+			zTable[itemID] = (zTable[itemID] or 0) + qty
+		end
+	end
+end
+
 function State:RecordSessionLoot()
-	if not (self.db and self.db.showSessionLog and self.charDb) then
+	if not self.charDb then
 		return
 	end
 	if not (GetNumLootItems and GetLootSlotInfo) then
 		return
 	end
-	if type(self.charDb.sessionLog) ~= "table" then
-		self.charDb.sessionLog = {}
+	local saveSessionLog = (self.db and self.db.showSessionLog == true)
+	local log = nil
+	if saveSessionLog then
+		if type(self.charDb.sessionLog) ~= "table" then
+			self.charDb.sessionLog = {}
+		end
+		log = self.charDb.sessionLog
 	end
-	local log = self.charDb.sessionLog
+
 	local itemSlotType = (Enum and Enum.LootSlotType and Enum.LootSlotType.Item) or 1
 	local numItems = GetNumLootItems() or 0
 
@@ -636,25 +779,32 @@ function State:RecordSessionLoot()
 					local idStr = string.match(link, "item:(%d+)")
 					itemID = idStr and tonumber(idStr) or nil
 				end
-				local key = itemID or name
 				local qty = (IsSafeValue(quantity) and type(quantity) == "number" and quantity > 0) and quantity or 1
-				local itemQuality = (IsSafeValue(quality) and type(quality) == "number") and quality or 1
-				local itemIcon = (IsSafeValue(icon) and icon) or nil
 
-				local entry = log[key]
-				if type(entry) ~= "table" then
-					log[key] = {
-						name = name,
-						count = qty,
-						quality = itemQuality,
-						icon = itemIcon,
-					}
-				else
-					entry.name = name
-					entry.count = (entry.count or 0) + qty
-					entry.quality = itemQuality
-					if itemIcon then
-						entry.icon = itemIcon
+				if itemID then
+					RecordAllTimeCatch(self.charDb, self.runtime.zone, itemID, qty)
+				end
+
+				if log then
+					local key = itemID or name
+					local itemQuality = (IsSafeValue(quality) and type(quality) == "number") and quality or 1
+					local itemIcon = (IsSafeValue(icon) and icon) or nil
+
+					local entry = log[key]
+					if type(entry) ~= "table" then
+						log[key] = {
+							name = name,
+							count = qty,
+							quality = itemQuality,
+							icon = itemIcon,
+						}
+					else
+						entry.name = name
+						entry.count = (entry.count or 0) + qty
+						entry.quality = itemQuality
+						if itemIcon then
+							entry.icon = itemIcon
+						end
 					end
 				end
 			end
@@ -679,6 +829,7 @@ function State:RecordCatch()
 			self.charDb.catchesSinceSkillUp = self.charDb.catchesSinceSkillUp + 1
 		end
 		self.charDb.totalCatches = self.charDb.totalCatches + 1
+		self.charDb.sessionCaught = self.runtime.sessionCaught
 	end
 	self:RecordSessionLoot()
 end

@@ -4,9 +4,9 @@ Compact World of Warcraft Forever (`1.60.1`, Interface `16001`) fishing addon co
 
 ## Features
 
-- **HUD Styles & Compact Layout (`328px`):** Selectable **Transparent**, **Minimal** (default), or **Framed (Gold)** style via Settings or `/fh style`, with adjustable scale (`75%–150%`), lockable position (`Alt+Drag` always works), `### +## / ### (### effective)` skill readouts, and an optional persistent **Session Catch Log** in the hover tooltip.
+- **HUD Styles & Compact Layout (`328px`):** Selectable **Transparent**, **Minimal** (default), or **Framed (Gold)** style via Settings or `/fh style`, with adjustable scale (`75%–150%`), lockable position (`Alt+Drag` always works), `### +## / ### (### effective)` skill readouts, and an optional **Session Catch Log** in the hover tooltip with configurable reset timing (`On Login`, `On Zone Change`, `On Pole Equip`, or `Manual Only`).
 - **Auto-Show on Pole Equip:** Appears automatically when a fishing pole is equipped (or toggle manually with `/fh show`).
-- **Zone & Subzone Fishing Skill Database:** Built-in locale-safe `uiMapID` table with subzone overrides (e.g., *Bay of Storms*, *Jaguero Isle*, *Jademir Lake*), fishable instances, and passive fallback to `LibTouristClassic-1.0` / `LibTourist-3.0` if installed.
+- **Zone & Subzone Fishing Skill Database:** Built-in locale-safe `uiMapID` table with subzone overrides (e.g., *Bay of Storms*, *Jaguero Isle*, *Jademir Lake*) and fishable instances.
 - **Fishbringer Progression & Training Alerts:** Live catch chance %, `%d%% chance to skill up (%d fish)` readout, session/level counters, and training cap alerts (`75` / `150` / `225`) with a clickable `Train next rank!` HUD trigger and `/fh train`.
 - **One-Button Cast / Reel / Lure (`SPACE` by default):**
   - Applies a bag lure to your fishing pole when needed (`Smart`, `Always`, or `Off` modes; `Strongest Available` or `Lowest Sufficient` priority; configurable re-apply threshold; `Icon + Compact` or `Icon + Full Name` HUD format).
@@ -43,7 +43,7 @@ Compact World of Warcraft Forever (`1.60.1`, Interface `16001`) fishing addon co
 
 ## Localization
 
-Fishhook ships an addon-local string catalog (`Locales/Base.lua`) covering all `202` keys, with automatic English fallback:
+Fishhook ships an addon-local string catalog (`Locales/Base.lua`) covering all `206` keys, with automatic English fallback:
 
 | Locale | Language | Status |
 |---|---|---|
@@ -61,6 +61,5 @@ Fishhook ships an addon-local string catalog (`Locales/Base.lua`) covering all `
 
 ## Optional Libraries
 
-Fishhook works out of the box with zero external dependencies. Optional integrations activate automatically if installed:
-- **LibStub** + **LibTouristClassic-1.0** or **LibTourist-3.0** — Zone fishing level fallback for unlisted areas.
+Fishhook works out of the box with zero external dependencies. Optional integration activates automatically if installed:
 - **LibStub** + **LibDataBroker-1.1** — Data broker feed and click/tooltip integration for display addons (e.g., Bazooka).
