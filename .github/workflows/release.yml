@@ -50,10 +50,13 @@ jobs:
           2. Extract it directly into your WoW Forever `Interface\AddOns\` folder — the ZIP contains only the `Fishhook\` folder (`Interface\AddOns\Fishhook\Fishhook.toc`).
           3. Restart WoW Forever or run `/reload`.
 
-          ### Testing Focus
-          - Verify HUD styles (`Minimal`, `Framed (Gold)`, `Transparent`) and `(### effective)` skill readout at `328px` width.
-          - Verify 3-page `/fh` Settings (`Fishhook`, `Casting & Lures`, `Controller`), Right-Click Opens Options toggle, Show/Clear Session Catch Log, and Reset HUD Position.
-          - Verify Minimap button alignment, in-combat `Equip Weapons` HUD pill + post-combat armor restore, lure vendor `/way` + `Target: <Vendor>` Star marker, and `/fh train` waypoints.
+          ### Highlights
+          - Minimalist 328px fishing HUD (`Minimal`, `Framed (Gold)`, `Transparent`) that auto-shows on pole equip with live catch rate, effective skill readout, skill-up tracker, and hover tooltip.
+          - One-button casting, auto-lures (`Smart` / `Always Active` / `Off`, `Strongest` / `Lowest Sufficient`), soft-target reeling (`C_CVar.SetTempCVar`), `Shift+Keybind` quick recast, and Smart Jump Fallback.
+          - Combat-safe gear swapping (Minimap button, HUD combat button, Addon Compartment, `/fh gear`, keybind) with automatic post-combat armor restore.
+          - Zone lure vendor `/way` + map pins with `Target: <Vendor>` Star mark, plus Fishing trainer/book/quest waypoints.
+          - Session Catch Log with configurable reset modes (`On Login`, `On Zone Change`, `On Pole Equip`, `Manual Only`) and compact all-time catch history.
+          - Native 3-page Blizzard Settings (`Options -> AddOns -> Fishhook`), gamepad navigation/glyphs, and 11 client locales.
           EOF
           sed -i "s/\${TAG_NAME}/${TAG_NAME}/g" release_notes.md
           gh release create "${TAG_NAME}" "${ZIP_NAME}" \
