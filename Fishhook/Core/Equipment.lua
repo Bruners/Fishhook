@@ -503,7 +503,7 @@ function Equipment:OnSecureTogglePostClick(btn)
 	end
 
 	if InCombatLockdown() then
-		print(L.MSG_GEAR_COMBAT)w
+		print(L.MSG_GEAR_COMBAT)
 		return
 	end
 
