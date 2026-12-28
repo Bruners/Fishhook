@@ -268,7 +268,7 @@ function State:InvalidateFishingSpellCache()
 	cachedFishingSpellName = nil
 end
 
--- In WoW Forever, equipped fishing gear (poles, hats, enchants) is not added to GetProfessionInfo's modifier.
+-- Used strictly for tooltip breakdown; WoW Forever already includes equipped fishing gear in GetProfessionInfo/C_SkillInfo modifiers, so do NOT add this to the skill modifier.
 function State:GetEquippedFishingGearBonus()
 	if not (GetInventoryItemLink and C_Item and C_Item.GetItemStats) then
 		return self.runtime.poleBonus or 0
@@ -330,7 +330,7 @@ function State:RefreshSkill()
 			skillName = info.name
 			baseRank = info.rank or 0
 			maxRank = info.maxRank or 0
-			profMod = (info.modifier or 0) + (info.tempPoints or 0)
+			profMod = info.modifier or 0
 		end
 	end
 
@@ -341,9 +341,9 @@ function State:RefreshSkill()
 		r.baseRank = baseRank
 		r.maxRank = maxRank
 		r.gearBonus = gearBonus
-		r.modifier = gearBonus
-		r.tempPoints = profMod
-		r.effectiveSkill = baseRank + gearBonus + profMod
+		r.modifier = profMod
+		r.tempPoints = 0
+		r.effectiveSkill = baseRank + profMod
 
 		if self.charDb then
 			if self.charDb.lastKnownRank > 0 and r.baseRank > self.charDb.lastKnownRank then
@@ -606,8 +606,7 @@ function State:SelectPendingLure()
 	end
 
 	local activeLureBonus = (r.activeLure and activeRemaining > 0) and (r.activeLure.bonus or 0) or 0
-	local otherBonus = math.max(0, (r.tempPoints or 0) - activeLureBonus)
-	local baseWithoutLure = r.baseRank + r.gearBonus + otherBonus
+	local baseWithoutLure = math.max(r.baseRank, r.effectiveSkill - activeLureBonus)
 
 	if db.autoLureMode == "smart" then
 		if not zoneCap or baseWithoutLure >= zoneCap then

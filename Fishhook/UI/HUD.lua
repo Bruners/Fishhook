@@ -887,8 +887,10 @@ function HUD:ShowTooltip(owner)
 			0.42, 0.92, 0.98
 		)
 	end
+	local totalBonus = (r.modifier or 0) + (r.tempPoints or 0)
+	local accountedGear = math.max(r.gearBonus or 0, r.poleBonus or 0)
 	local lureBonus = hasActiveLure and (r.activeLure.bonus or 0) or 0
-	local otherBonus = (r.tempPoints or 0) - lureBonus
+	local otherBonus = totalBonus - accountedGear - lureBonus
 	if otherBonus > 0 then
 		GameTooltip:AddDoubleLine(L.TT_OTHER_BONUS, string.format("+%d", otherBonus), 0.75, 0.80, 0.86, 0.40, 0.92, 0.60)
 	end

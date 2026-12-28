@@ -32,7 +32,7 @@ LureData.ENCHANT_TO_ITEM_ID = {
 	[3868] = 34861, -- Sharpened Fish Hook
 }
 
--- Known Classic/Forever fishing pole bonus values (additive to profession modifier or fallback).
+-- Known Classic/Forever fishing pole bonus values (used for gear swap scoring and tooltip breakdown).
 LureData.POLES = {
 	[6256]  = { bonus = 0 },  -- Fishing Pole
 	[6365]  = { bonus = 5 },  -- Strong Fishing Pole
